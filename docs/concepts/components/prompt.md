@@ -31,7 +31,7 @@ class MyInput(BaseModel):
 class MyOutput(BaseModel):
     answer: str = Field(description="The answer to the question")
 
-class MyPrompt(PydanticPrompt[MyInput,MyInput]):
+class MyPrompt(PydanticPrompt[MyInput, MyOutput]):
     instruction = "Answer the given question"
     input_model = MyInput
     output_model = MyOutput

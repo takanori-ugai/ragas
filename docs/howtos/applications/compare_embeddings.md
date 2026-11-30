@@ -86,8 +86,8 @@ Here I am using llama-index to build a basic RAG pipeline with my documents. The
 
 import nest_asyncio
 from llama_index.core import VectorStoreIndex, SimpleDirectoryReader, ServiceContext
+from llama_index.embeddings.openai import OpenAIEmbedding
 from langchain.embeddings import HuggingFaceEmbeddings
-from ragas.embeddings import OpenAIEmbeddings
 import openai
 import pandas as pd
 

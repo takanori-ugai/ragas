@@ -43,6 +43,7 @@ Ragas provides an `@experiment` decorator to streamline the experiment creation 
 ```python
 from ragas import experiment
 import asyncio
+from datetime import datetime
 
 @experiment()
 async def my_experiment(row):
@@ -232,7 +233,7 @@ async def evaluated_experiment(row):
     response = await my_system_function(row["input"])
     
     # Calculate metrics inline
-    factual_score = FactualCorrectness().score(
+    factual_score = await FactualCorrectness().ascore(
         response=response,
         reference=row["expected_output"]
     )
