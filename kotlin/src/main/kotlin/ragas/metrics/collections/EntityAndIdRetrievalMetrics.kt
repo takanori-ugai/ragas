@@ -1,11 +1,16 @@
 package ragas.metrics.collections
 
+import kotlinx.serialization.Serializable
+import ragas.llms.BaseRagasLlm
 import ragas.metrics.BaseMetric
 import ragas.metrics.MetricOutputType
 import ragas.metrics.MetricType
+import ragas.metrics.MetricWithLlm
 import ragas.metrics.SingleTurnMetric
 import ragas.metrics.clamp01
 import ragas.model.SingleTurnSample
+import ragas.prompt.TypedPrompt
+import ragas.prompt.TypedPromptModel
 
 /**
  * Implements [IdBasedContextPrecisionMetric].
@@ -22,26 +27,24 @@ class IdBasedContextPrecisionMetric :
      * @param sample Evaluation sample to score.
      */
     override suspend fun singleTurnAscore(sample: SingleTurnSample): Any {
-        val retrieved =
-            sample.retrievedContextIds
-                .orEmpty()
-                .map { id -> id.trim() }
-                .filter { it.isNotBlank() }
-        val reference =
-            sample.referenceContextIds
-                .orEmpty()
-                .map { id -> id.trim() }
-                .filter { it.isNotBlank() }
+        val retrieved = requireNotNull(sample.retrievedContextIds).toSet()
+        val reference = requireNotNull(sample.referenceContextIds).toSet()
+        return retrieved.count { it in reference }.toDouble() / retrieved.size
+    }
+}
 
-        if (retrieved.isEmpty() || reference.isEmpty()) {
-            return 0.0
-        }
-
-        val retrievedSet = retrieved.toSet()
-        val referenceSet = reference.toSet()
-        val hits = retrievedSet.count { id -> id in referenceSet }
-
-        return clamp01(hits.toDouble() / retrievedSet.size.toDouble())
+/** Fraction of distinct reference IDs found among the retrieved IDs. */
+class IdBasedContextRecallMetric :
+    BaseMetric(
+        name = "id_based_context_recall",
+        requiredColumns = mapOf(MetricType.SINGLE_TURN to setOf("retrieved_context_ids", "reference_context_ids")),
+        outputType = MetricOutputType.CONTINUOUS,
+    ),
+    SingleTurnMetric {
+    override suspend fun singleTurnAscore(sample: SingleTurnSample): Any {
+        val retrieved = requireNotNull(sample.retrievedContextIds).toSet()
+        val reference = requireNotNull(sample.referenceContextIds).toSet()
+        return reference.count { it in retrieved }.toDouble() / reference.size
     }
 }
 
@@ -54,12 +57,38 @@ class ContextEntityRecallMetric :
         requiredColumns = mapOf(MetricType.SINGLE_TURN to setOf("reference", "retrieved_contexts")),
         outputType = MetricOutputType.CONTINUOUS,
     ),
-    SingleTurnMetric {
+    SingleTurnMetric,
+    MetricWithLlm {
+    override var llm: BaseRagasLlm? = null
+
+    @Serializable
+    private data class EntityText(
+        val text: String,
+    )
+
+    @Serializable
+    private data class Entities(
+        val entities: List<String>,
+    )
+
+    private val entityPrompt =
+        TypedPrompt(
+            EntityText.serializer(),
+            Entities.serializer(),
+            TypedPromptModel("Extract unique entities from the text. Treat different mentions of the same entity as a single entity."),
+        )
+
     /**
      * Executes singleTurnAscore.
      * @param sample Evaluation sample to score.
      */
     override suspend fun singleTurnAscore(sample: SingleTurnSample): Any {
+        llm?.let { model ->
+            val reference = entityPrompt.generate(model, EntityText(requireNotNull(sample.reference))).entities
+            val contexts = requireNotNull(sample.retrievedContexts).joinToString("\n")
+            val retrieved = entityPrompt.generate(model, EntityText(contexts)).entities
+            return reference.toSet().intersect(retrieved.toSet()).size / (reference.size + 1e-8)
+        }
         val reference = sample.reference.orEmpty().trim()
         val contexts = sample.retrievedContexts.orEmpty().filter { context -> context.isNotBlank() }
         if (reference.isBlank() || contexts.isEmpty()) {

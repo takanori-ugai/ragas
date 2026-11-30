@@ -35,127 +35,70 @@ class BleuScoreMetric(
      * Executes singleTurnAscore.
      * @param sample Evaluation sample to score.
      */
-    override suspend fun singleTurnAscore(sample: SingleTurnSample): Any {
-        val reference = sample.reference.orEmpty()
-        val response = sample.response.orEmpty()
-        if (reference.isBlank() || response.isBlank()) {
-            return 0.0
-        }
+    override suspend fun singleTurnAscore(sample: SingleTurnSample): Double {
+        val reference = requireNotNull(sample.reference)
+        val response = requireNotNull(sample.response)
+        // The Python wrapper passes each reference sentence as a separate one-segment
+        // reference stream. SacreBLEU pairs these with the first hypothesis segment.
+        val references = (if (sentenceSplit) reference.split(". ") else listOf(reference)).map(::tokenize13a)
+        val hypothesis = tokenize13a(if (sentenceSplit) response.substringBefore(". ") else response)
+        if (hypothesis.size < maxOrder) return 0.0
 
-        val tokenPairs = buildTokenPairs(reference, response)
-        if (tokenPairs.isEmpty()) {
-            return 0.0
-        }
-        return computeBleuFromTokenPairs(tokenPairs)
-    }
-
-    private fun buildTokenPairs(
-        reference: String,
-        response: String,
-    ): List<Pair<List<String>, List<String>>> {
-        if (!sentenceSplit) {
-            val refTokens = tokenize(reference)
-            val respTokens = tokenize(response)
-            if (refTokens.isEmpty() || respTokens.isEmpty()) {
-                return emptyList()
-            }
-            return listOf(refTokens to respTokens)
-        }
-
-        val referenceSentences = reference.split(". ").map { it.trim() }.filter { it.isNotBlank() }
-        val responseSentences = response.split(". ").map { it.trim() }.filter { it.isNotBlank() }
-
-        // Python implementation delegates to sacrebleu with sentence lists.
-        // When sentence counts diverge, fallback to whole-text scoring for deterministic behavior.
-        if (referenceSentences.size != responseSentences.size) {
-            val refTokens = tokenize(reference)
-            val respTokens = tokenize(response)
-            if (refTokens.isEmpty() || respTokens.isEmpty()) {
-                return emptyList()
-            }
-            return listOf(refTokens to respTokens)
-        }
-
-        return referenceSentences.indices
-            .mapNotNull { index ->
-                val refTokens = tokenize(referenceSentences[index])
-                val respTokens = tokenize(responseSentences[index])
-                if (refTokens.isEmpty() || respTokens.isEmpty()) null else (refTokens to respTokens)
-            }
-    }
-
-    private fun computeBleuFromTokenPairs(tokenPairs: List<Pair<List<String>, List<String>>>): Double {
-        val maxComparableOrder =
-            tokenPairs.maxOfOrNull { (refTokens, respTokens) ->
-                minOf(refTokens.size, respTokens.size)
-            } ?: 0
-        val effectiveOrder = minOf(maxOrder, maxComparableOrder)
-        if (effectiveOrder == 0) {
-            return 0.0
-        }
-
-        val clippedCounts = IntArray(effectiveOrder)
-        val totalCounts = IntArray(effectiveOrder)
-        var referenceLength = 0
-        var responseLength = 0
-
-        tokenPairs.forEach { (refTokens, respTokens) ->
-            referenceLength += refTokens.size
-            responseLength += respTokens.size
-
-            for (n in 1..effectiveOrder) {
-                val respNgrams = ngramCounts(respTokens, n)
-                val refNgrams = ngramCounts(refTokens, n)
-                totalCounts[n - 1] += respNgrams.values.sum()
-                clippedCounts[n - 1] += respNgrams.entries.sumOf { (ngram, count) -> minOf(count, refNgrams[ngram] ?: 0) }
-            }
-        }
-
-        if (responseLength == 0) {
-            return 0.0
-        }
-
-        val precisions =
-            (0 until effectiveOrder).map { i ->
-                val clipped = clippedCounts[i].toDouble()
-                val total = totalCounts[i].toDouble()
-                if (total == 0.0) {
-                    0.0
-                } else if (smooth) {
-                    (clipped + 1.0) / (total + 1.0)
-                } else {
-                    clipped / total
+        val refLength = references.map { it.size }.minWith(compareBy({ kotlin.math.abs(it - hypothesis.size) }, { it }))
+        var logSum = 0.0
+        var smoothing = 1.0
+        for (order in 1..maxOrder) {
+            val refMax = mutableMapOf<List<String>, Int>()
+            for (tokens in references) {
+                for ((gram, count) in ngramCounts(tokens, order)) {
+                    refMax[gram] = maxOf(refMax[gram] ?: 0, count)
                 }
             }
-
-        if (precisions.any { it <= 0.0 }) {
-            return 0.0
+            val hits = ngramCounts(hypothesis, order).entries.sumOf { (gram, count) -> minOf(count, refMax[gram] ?: 0) }
+            if (hits == 0 && (order == 1 || !smooth)) return 0.0
+            val numerator =
+                if (hits > 0) {
+                    hits.toDouble()
+                } else {
+                    smoothing *= 2
+                    1.0 / smoothing
+                }
+            logSum += ln(numerator / (hypothesis.size - order + 1))
         }
-
-        val logPrecisionMean = precisions.map { ln(it) }.average()
-        val brevityPenalty =
-            if (responseLength > referenceLength) {
-                1.0
-            } else {
-                exp(1.0 - (referenceLength.toDouble() / responseLength.toDouble()))
-            }
-
-        return clamp01(brevityPenalty * exp(logPrecisionMean))
+        val brevity = minOf(0.0, 1.0 - refLength.toDouble() / hypothesis.size)
+        return exp(brevity + logSum / maxOrder)
     }
 
     private fun ngramCounts(
         tokens: List<String>,
-        n: Int,
-    ): Map<String, Int> {
-        if (tokens.size < n) {
-            return emptyMap()
-        }
-        val counts = linkedMapOf<String, Int>()
-        for (i in 0..tokens.size - n) {
-            val ngram = tokens.subList(i, i + n).joinToString(" ")
-            counts[ngram] = (counts[ngram] ?: 0) + 1
-        }
-        return counts
+        order: Int,
+    ) = tokens.windowed(order).groupingBy { it }.eachCount()
+
+    private fun tokenize13a(text: String): List<String> {
+        val decoded =
+            text
+                .replace("<skipped>", "")
+                .replace("-\n", "")
+                .replace('\n', ' ')
+                .replace("&quot;", "\"")
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">")
+        return " $decoded "
+            .replace(PUNCTUATION, " $1 ")
+            .replace(BEFORE_PERIOD_COMMA, "$1 $2 ")
+            .replace(AFTER_PERIOD_COMMA, " $1 $2")
+            .replace(NUMERIC_DASH, "$1 - ")
+            .split(SPACES)
+            .filter(String::isNotEmpty)
+    }
+
+    private companion object {
+        val PUNCTUATION = Regex("""([\x7b-\x7e\x5b-\x60\x20-\x26\x28-\x2b\x3a-\x40/])""")
+        val BEFORE_PERIOD_COMMA = Regex("""([^0-9])([.,])""")
+        val AFTER_PERIOD_COMMA = Regex("""([.,])([^0-9])""")
+        val NUMERIC_DASH = Regex("""([0-9])-""")
+        val SPACES = Regex("""(?U)\s+""")
     }
 }
 

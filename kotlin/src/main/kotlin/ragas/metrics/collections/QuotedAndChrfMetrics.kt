@@ -90,7 +90,7 @@ class ChrfScoreMetric(
     private val charOrder: Int = 6,
     private val beta: Double = 2.0,
     private val caseSensitive: Boolean = true,
-    private val normalizeWhitespace: Boolean = false,
+    private val normalizeWhitespace: Boolean = true,
 ) : BaseMetric(
         name = name,
         requiredColumns = mapOf(MetricType.SINGLE_TURN to setOf("reference", "response")),
@@ -103,7 +103,7 @@ class ChrfScoreMetric(
     }
 
     /**
-     * Computes the average F-beta score across character n-gram orders from 1 to [charOrder].
+     * Computes F-beta from the mean precision and recall across comparable n-gram orders.
      *
      * Returns `0.0` when either side is blank after normalization; otherwise returns
      * a continuous score in [0.0, 1.0].
@@ -117,39 +117,28 @@ class ChrfScoreMetric(
             return 0.0
         }
 
-        val normalizedRef = normalizeText(reference)
-        val normalizedResp = normalizeText(response)
-        if (normalizedRef.isBlank() || normalizedResp.isBlank()) {
-            return 0.0
+        val normalizedRef = normalizeText(reference).codePoints().toArray()
+        val normalizedResp = normalizeText(response).codePoints().toArray()
+        val orders = minOf(charOrder, normalizedRef.size, normalizedResp.size)
+        if (orders == 0) return 0.0
+
+        var precision = 0.0
+        var recall = 0.0
+        for (n in 1..orders) {
+            val refNgrams = charNgramCounts(normalizedRef, n)
+            val respNgrams = charNgramCounts(normalizedResp, n)
+            val overlap = respNgrams.entries.sumOf { (ngram, count) -> minOf(count, refNgrams[ngram] ?: 0) }
+            precision += overlap.toDouble() / (normalizedResp.size - n + 1)
+            recall += overlap.toDouble() / (normalizedRef.size - n + 1)
         }
-
-        val maxComparableOrder = minOf(charOrder, normalizedRef.length, normalizedResp.length)
-        if (maxComparableOrder == 0) {
-            return 0.0
-        }
-
-        val fScores =
-            (1..maxComparableOrder).map { n ->
-                val refNgrams = charNgramCounts(normalizedRef, n)
-                val respNgrams = charNgramCounts(normalizedResp, n)
-
-                val overlap =
-                    respNgrams.entries.sumOf { (ngram, countResp) ->
-                        minOf(countResp, refNgrams[ngram] ?: 0).toDouble()
-                    }
-                val precision = overlap / respNgrams.values.sum().toDouble()
-                val recall = overlap / refNgrams.values.sum().toDouble()
-                fBeta(precision, recall, beta)
-            }
-
-        return clamp01(fScores.average())
+        return clamp01(fBeta(precision / orders, recall / orders, beta))
     }
 
     private fun normalizeText(text: String): String =
         text
             .let { raw ->
                 if (normalizeWhitespace) {
-                    raw.replace(Regex("\\s+"), " ").trim()
+                    raw.filterNot { it.isWhitespace() || it == '\u0085' }
                 } else {
                     raw
                 }
@@ -162,15 +151,15 @@ class ChrfScoreMetric(
             }
 
     private fun charNgramCounts(
-        text: String,
+        text: IntArray,
         n: Int,
     ): Map<String, Int> {
-        if (text.length < n) {
+        if (text.size < n) {
             return emptyMap()
         }
         val counts = linkedMapOf<String, Int>()
-        for (i in 0..text.length - n) {
-            val ngram = text.substring(i, i + n)
+        for (i in 0..text.size - n) {
+            val ngram = String(text, i, n)
             counts[ngram] = (counts[ngram] ?: 0) + 1
         }
         return counts

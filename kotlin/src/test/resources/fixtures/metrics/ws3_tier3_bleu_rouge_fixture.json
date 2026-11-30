@@ -11,21 +11,21 @@
       "id": "bleu_reordered",
       "reference": "The capital of France is Paris.",
       "response": "Paris is the capital of France.",
-      "expected_score": 0.668740304976422,
-      "expected_band": "high"
+      "expected_score": 0.29071536848410967,
+      "expected_band": "low"
     },
     {
       "id": "bleu_partial",
       "reference": "Photosynthesis converts sunlight into chemical energy and oxygen.",
       "response": "Photosynthesis converts sunlight into energy.",
-      "expected_score": 0.43645382979233377,
+      "expected_score": 0.34107725495137897,
       "expected_band": "partial"
     },
     {
       "id": "bleu_unrelated",
       "reference": "Albert Einstein developed the theory of relativity.",
       "response": "Bananas are yellow fruits sold in markets.",
-      "expected_score": 0.1561969968460128,
+      "expected_score": 0.05522397783539471,
       "expected_band": "low"
     }
   ],

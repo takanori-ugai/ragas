@@ -44,3 +44,27 @@ No remaining `Partial` WS9 entries in `Plan.md` parity map (as of 2026-05-24).
 
 - `WS9CrossLanguagePartialGoldenTest` is retained as cross-language smoke coverage and uses score bands (`perfect`/`high`/`partial`/`low`) for stability.
 - For strict numeric parity claims, rely on module-specific fixture suites where available and promote status from `Partial` to `Done` only after behavioral equivalence is demonstrated.
+
+## Top-level Python metrics
+
+The table below covers metric implementations directly under `src/ragas/metrics/` at
+`b23d43d`. Collection fixtures often exercise a different Python entry point. A
+matching class name or a passing score-band test alone does not establish equal scores.
+
+| Python modules | Kotlin implementation and review result |
+| --- | --- |
+| `_string` | `ExactMatch`, `StringPresence` and `NonLLMStringSimilarity`. Regression tests cover missing vs empty strings, supplementary Unicode characters and the RapidFuzz Jaro-Winkler boost threshold. |
+| `_bleu_score`, `_chrf_score` | Default scoring checked against SacreBLEU 2.6.0 fixture values. Python BLEU supplies each reference sentence as a separate one-segment reference stream. Kotlin exposes a subset of SacreBLEU options. |
+| `_context_precision`, `_context_recall` | LLM implementations exist. Non-LLM precision uses ranked hits and an inclusive threshold. Recall uses reference coverage and a strict threshold. ID precision and recall use distinct literal IDs. An empty denominator yields NaN for the ID scores. |
+| `quoted_spans` | `ragas.metrics.quotedSpansAlignment` returns dataset-wide counts and weights each quote equally. The collections metric has a separate per-sample contract. |
+| `_aspect_critic`, `_simple_criteria` | `AspectCritic` and `SimpleCriteriaScore` expose single-turn and multi-turn judges. Tests use scripted verdicts. Python's configurable prompt objects and named aspect presets are outside the tested surface. |
+| `_context_entities_recall`, `_sql_semantic_equivalence` | `ContextEntityRecallMetric` uses model-extracted entities when an LLM is supplied. Its no-model path uses the existing heuristic. `LlmSqlEquivalenceMetric` passes the reference schema to a model. The existing collections SQL metric uses a parser. |
+| `_answer_correctness`, `_answer_relevance`, `_factual_correctness`, `_noise_sensitivity`, `_summarization`, `_goal_accuracy`, `_topic_adherence` | Corresponding answer-quality, default and agent metrics have scripted-model or fixture tests. Exact legacy prompt and real-model output parity remains unverified. |
+| `_faithfulness` | The default Faithfulness metric has model-backed tests. The optional Hugging Face HHEM classifier path has no Kotlin counterpart. |
+| `_answer_similarity` | Embedding cosine similarity is available. Threshold validation, a threshold of zero and zero-norm vectors have different behavior in the legacy Python scorer. |
+| `_domain_specific_rubrics`, `_instance_specific_rubrics` | Kotlin collections use rubric heuristics. The legacy Python judges use an LLM and support multi-turn evaluation. |
+| `_multi_modal_faithfulness`, `_multi_modal_relevance` | The collections scores use text overlap and image indicators. Python judges the image contents with a multimodal model. |
+| `_nv_metrics` | Answer Accuracy has a model-backed path. Context Relevance and Response Groundedness use Kotlin heuristics in place of Python's model ratings. |
+| `_tool_call_accuracy`, `_tool_call_f1` | Fixtures cover ordering and set-based F1. Python accuracy compares argument string representations and accepts a comparison metric. Kotlin compares JSON values. |
+| `_rouge_score`, `_datacompy_score` | Kotlin contains native implementations and fixture tests. Full compatibility with the Python stemmer, table parser and comparison options remains unverified. |
+| `numeric`, `discrete`, `ranking` | Kotlin primitive metric classes and structured/fallback parser tests exist. Python decorator and validator APIs are separate from these scorers. |

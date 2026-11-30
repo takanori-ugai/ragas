@@ -100,7 +100,7 @@ class BleuAndRougeFixtureTest {
         }
 
     @Test
-    fun bleuSentenceSplitFallsBackToWholeTextWhenSentenceCountsMismatch() =
+    fun bleuUsesMultipleReferenceStreamsWhenSentenceCountsMismatch() =
         runBlocking {
             val sample =
                 SingleTurnSample(
@@ -108,11 +108,7 @@ class BleuAndRougeFixtureTest {
                     response = "Alpha beta gamma delta epsilon zeta eta iota.",
                 )
             val sentenceSplitMetric = BleuScoreMetric(sentenceSplit = true)
-            val noSplitMetric = BleuScoreMetric(sentenceSplit = false)
-
-            val splitScore = (sentenceSplitMetric.singleTurnAscore(sample) as Number).toDouble()
-            val noSplitScore = (noSplitMetric.singleTurnAscore(sample) as Number).toDouble()
-            assertEquals(noSplitScore, splitScore, absoluteTolerance = 1e-12)
+            assertEquals(0.3688939732334405, sentenceSplitMetric.singleTurnAscore(sample), absoluteTolerance = 1e-12)
         }
 
     @Test
