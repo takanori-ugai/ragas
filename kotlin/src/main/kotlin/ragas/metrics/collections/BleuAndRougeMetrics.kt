@@ -5,7 +5,6 @@ import ragas.metrics.MetricOutputType
 import ragas.metrics.MetricType
 import ragas.metrics.SingleTurnMetric
 import ragas.metrics.clamp01
-import ragas.metrics.tokenize
 import ragas.model.SingleTurnSample
 import kotlin.math.exp
 import kotlin.math.ln
@@ -147,8 +146,8 @@ class RougeScoreMetric(
             return 0.0
         }
 
-        val refTokens = normalizeRougeTokens(tokenize(reference))
-        val respTokens = normalizeRougeTokens(tokenize(response))
+        val refTokens = rougeTokens(reference, useStemmer)
+        val respTokens = rougeTokens(response, useStemmer)
         if (refTokens.isEmpty() || respTokens.isEmpty()) {
             return 0.0
         }
@@ -176,13 +175,6 @@ class RougeScoreMetric(
             }
         return clamp01(score)
     }
-
-    private fun normalizeRougeTokens(tokens: List<String>): List<String> =
-        if (!useStemmer) {
-            tokens
-        } else {
-            tokens.map(::stemPorterLike)
-        }
 
     private fun rouge1Overlap(
         reference: List<String>,
@@ -216,51 +208,5 @@ class RougeScoreMetric(
             }
         }
         return dp[reference.size][response.size]
-    }
-
-    private fun stemPorterLike(token: String): String {
-        if (token.length <= 3) {
-            return token
-        }
-
-        var stem = token
-        when {
-            stem.endsWith("ies") && stem.length > 4 -> {
-                stem = stem.dropLast(3) + "y"
-            }
-
-            stem.endsWith("ing") && stem.length > 5 -> {
-                stem = stem.dropLast(3)
-                if (stem.length >= 2 && stem.last() == stem[stem.lastIndex - 1]) {
-                    stem = stem.dropLast(1)
-                }
-            }
-
-            stem.endsWith("ed") && stem.length > 4 -> {
-                stem = stem.dropLast(2)
-                if (stem.length >= 2 && stem.last() == stem[stem.lastIndex - 1]) {
-                    stem = stem.dropLast(1)
-                }
-            }
-
-            stem.endsWith("es") && stem.length > 4 -> {
-                stem = stem.dropLast(2)
-            }
-
-            stem.endsWith("s") && stem.length > 3 -> {
-                stem = stem.dropLast(1)
-            }
-        }
-
-        if (stem.endsWith("ational")) return stem.dropLast(7) + "ate"
-        if (stem.endsWith("tional")) return stem.dropLast(6) + "tion"
-        if (stem.endsWith("izer")) return stem.dropLast(4) + "ize"
-        if (stem.endsWith("iveness")) return stem.dropLast(7) + "ive"
-        if (stem.endsWith("fulness")) return stem.dropLast(7) + "ful"
-        if (stem.endsWith("ousness")) return stem.dropLast(7) + "ous"
-        if (stem.endsWith("ation")) return stem.dropLast(5) + "ate"
-        if (stem.endsWith("tion")) return stem
-        if (stem.endsWith("ment") && stem.length > 6) return stem.dropLast(4)
-        return stem
     }
 }

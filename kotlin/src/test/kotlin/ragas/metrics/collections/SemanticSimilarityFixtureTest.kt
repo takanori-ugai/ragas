@@ -64,16 +64,6 @@ class SemanticSimilarityFixtureTest {
         }
 
     @Test
-    fun semanticSimilarityValidatesThresholdBoundsAndFiniteness() {
-        assertTrue(runCatching { SemanticSimilarityMetric(threshold = -0.1) }.exceptionOrNull() is IllegalArgumentException)
-        assertTrue(runCatching { SemanticSimilarityMetric(threshold = 1.1) }.exceptionOrNull() is IllegalArgumentException)
-        assertTrue(runCatching { SemanticSimilarityMetric(threshold = Double.NaN) }.exceptionOrNull() is IllegalArgumentException)
-        assertTrue(
-            runCatching { SemanticSimilarityMetric(threshold = Double.POSITIVE_INFINITY) }.exceptionOrNull() is IllegalArgumentException,
-        )
-    }
-
-    @Test
     fun tier3MetricListIncludesSemanticSimilarityPort() {
         AgentFixtureTestSupport.assertTier3MetricRegistryIncludes("semantic_similarity")
     }

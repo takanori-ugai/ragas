@@ -2,16 +2,20 @@ package ragas.metrics.collections
 
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import ragas.metrics.BaseMetric
 import ragas.metrics.MetricOutputType
 import ragas.metrics.MetricType
 import ragas.metrics.MultiTurnMetric
-import ragas.metrics.clamp01
+import ragas.metrics.SingleTurnMetric
 import ragas.model.AiMessage
 import ragas.model.MultiTurnSample
+import ragas.model.SingleTurnSample
 import ragas.model.ToolCall
+import java.math.BigDecimal
 import kotlin.math.round
 
 /**
@@ -22,6 +26,7 @@ import kotlin.math.round
 class ToolCallAccuracyMetric(
     private val strictOrder: Boolean = true,
     name: String = "tool_call_accuracy",
+    private val argComparisonMetric: SingleTurnMetric = ExactMatch(),
 ) : BaseMetric(
         name = name,
         requiredColumns = mapOf(MetricType.MULTI_TURN to setOf("user_input", "reference_tool_calls")),
@@ -34,7 +39,7 @@ class ToolCallAccuracyMetric(
      */
     override suspend fun multiTurnAscore(sample: MultiTurnSample): Any {
         val predictedToolCalls = extractPredictedToolCalls(sample)
-        val referenceToolCalls = sample.referenceToolCalls.orEmpty()
+        val referenceToolCalls = requireNotNull(sample.referenceToolCalls)
 
         if (predictedToolCalls.isEmpty() && referenceToolCalls.isEmpty()) {
             return 1.0
@@ -43,26 +48,11 @@ class ToolCallAccuracyMetric(
             return 0.0
         }
 
-        val predicted = if (strictOrder) predictedToolCalls else predictedToolCalls.sortedBy(::toolCallSortKey)
-        val reference = if (strictOrder) referenceToolCalls else referenceToolCalls.sortedBy(::toolCallSortKey)
-
-        val predictedSequence = predicted.map { it.name }
-        val referenceSequence = reference.map { it.name }
-        if (!isSequenceAligned(predictedSequence, referenceSequence)) {
-            return 0.0
-        }
-
-        var score = 0.0
-
-        reference.zip(predicted).forEach { (referenceToolCall, predictedToolCall) ->
-            if (referenceToolCall.name == predictedToolCall.name) {
-                score += argumentScore(predictedToolCall.args, referenceToolCall.args)
-            }
-        }
-
-        score /= reference.size.toDouble()
-
-        return clamp01(score)
+        val predicted = ordered(predictedToolCalls)
+        val reference = ordered(referenceToolCalls)
+        if (predicted.map { it.name } != reference.map { it.name }) return 0.0
+        val scores = reference.zip(predicted) { expected, actual -> argumentScore(actual.args, expected.args) }
+        return scores.average()
     }
 
     private fun extractPredictedToolCalls(sample: MultiTurnSample): List<ToolCall> =
@@ -70,7 +60,7 @@ class ToolCallAccuracyMetric(
             .filterIsInstance<AiMessage>()
             .flatMap { it.toolCalls.orEmpty() }
 
-    private fun argumentScore(
+    private suspend fun argumentScore(
         predictedArgs: Map<String, JsonElement>,
         referenceArgs: Map<String, JsonElement>,
     ): Double {
@@ -84,52 +74,134 @@ class ToolCallAccuracyMetric(
         var matched = 0.0
         referenceArgs.forEach { (argName, referenceValue) ->
             val predictedValue = predictedArgs[argName]
-            if (predictedValue != null && predictedValue == referenceValue) {
-                matched += 1.0
+            if (predictedValue != null) {
+                val comparison = SingleTurnSample(response = pythonString(predictedValue), reference = pythonString(referenceValue))
+                matched += (argComparisonMetric.singleTurnAscore(comparison) as Number).toDouble()
             }
         }
         return matched / referenceArgs.size.toDouble()
     }
 
-    private fun toolCallSortKey(toolCall: ToolCall): String {
-        val sortedArgPairs =
-            toolCall.args
-                .toList()
-                .sortedBy { (name, _) -> name }
-                .joinToString("|") { (name, value) -> "$name=${canonicalizeJson(value)}" }
-        return "${toolCall.name}|$sortedArgPairs"
+    private fun ordered(calls: List<ToolCall>): List<ToolCall> =
+        if (strictOrder) {
+            calls
+        } else {
+            calls
+                .map { call ->
+                    val key =
+                        buildList {
+                            add(call.name)
+                            call.args.toSortedMap().forEach { (name, value) ->
+                                add(name)
+                                add(pythonString(value))
+                            }
+                        }
+                    key to call
+                }.sortedWith { (left, _), (right, _) ->
+                    val difference = (0 until minOf(left.size, right.size)).firstOrNull { left[it] != right[it] }
+                    if (difference == null) left.size.compareTo(right.size) else left[difference].compareTo(right[difference])
+                }.map { it.second }
+        }
+}
+
+private fun pythonString(
+    value: JsonElement,
+    nested: Boolean = false,
+): String =
+    when (value) {
+        is JsonArray -> {
+            value.joinToString(prefix = "[", postfix = "]") { pythonString(it, nested = true) }
+        }
+
+        is JsonObject -> {
+            value.entries.joinToString(prefix = "{", postfix = "}") { (key, child) ->
+                "${pythonString(JsonPrimitive(key), nested = true)}: ${pythonString(child, nested = true)}"
+            }
+        }
+
+        is JsonPrimitive -> {
+            when {
+                value.isString -> if (nested) pythonQuotedString(value.content) else value.content
+                value == JsonNull -> "None"
+                value.booleanOrNull == true -> "True"
+                value.booleanOrNull == false -> "False"
+                else -> pythonNumber(value.content)
+            }
+        }
     }
 
-    private fun canonicalizeJson(value: JsonElement): String =
-        when (value) {
-            is JsonObject -> {
-                value.entries
-                    .sortedBy { (name, _) -> name }
-                    .joinToString(prefix = "{", postfix = "}", separator = ",") { (name, child) ->
-                        "\"$name\":${canonicalizeJson(child)}"
-                    }
-            }
+private fun pythonQuotedString(text: String): String {
+    val quote = if ('\'' in text && '"' !in text) '"' else '\''
+    return buildString {
+        append(quote)
+        text.codePoints().forEach { cp ->
+            when (cp) {
+                quote.code, '\\'.code -> {
+                    append('\\').appendCodePoint(cp)
+                }
 
-            is JsonArray -> {
-                value.joinToString(prefix = "[", postfix = "]", separator = ",") { child ->
-                    canonicalizeJson(child)
+                10 -> {
+                    append("\\n")
+                }
+
+                13 -> {
+                    append("\\r")
+                }
+
+                9 -> {
+                    append("\\t")
+                }
+
+                else -> {
+                    val nonPrintable = cp != 32 && Character.getType(cp) in NON_PRINTABLE_TYPES
+                    if (nonPrintable) {
+                        val (prefix, width) =
+                            when {
+                                cp <= 255 -> "\\x" to 2
+                                cp <= 65535 -> "\\u" to 4
+                                else -> "\\U" to 8
+                            }
+                        append(prefix).append(cp.toString(16).padStart(width, '0'))
+                    } else {
+                        appendCodePoint(cp)
+                    }
                 }
             }
-
-            is JsonPrimitive -> {
-                value.toString()
-            }
         }
+        append(quote)
+    }
+}
 
-    private fun isSequenceAligned(
-        predictedSequence: List<String>,
-        referenceSequence: List<String>,
-    ): Boolean =
-        if (strictOrder) {
-            predictedSequence == referenceSequence
-        } else {
-            predictedSequence.sorted() == referenceSequence.sorted()
-        }
+private val NON_PRINTABLE_TYPES =
+    setOf(
+        Character.UNASSIGNED,
+        Character.CONTROL,
+        Character.FORMAT,
+        Character.PRIVATE_USE,
+        Character.SURROGATE,
+        Character.SPACE_SEPARATOR,
+        Character.LINE_SEPARATOR,
+        Character.PARAGRAPH_SEPARATOR,
+    ).map { it.toInt() }.toSet()
+
+private fun pythonNumber(raw: String): String {
+    if (raw.none { it == '.' || it == 'e' || it == 'E' }) return raw.toBigInteger().toString()
+    val number = raw.toDouble()
+    if (number == 0.0) return if (number.toRawBits() < 0) "-0.0" else "0.0"
+    if (!number.isFinite()) return if (number < 0) "-inf" else "inf"
+    val decimal = BigDecimal.valueOf(number).stripTrailingZeros()
+    val exponent = decimal.precision() - decimal.scale() - 1
+    return if (exponent in -4..15) {
+        decimal.toPlainString() + if (decimal.scale() <= 0) ".0" else ""
+    } else {
+        val mantissa = decimal.movePointLeft(exponent).stripTrailingZeros().toPlainString()
+        val sign = if (exponent < 0) "-" else "+"
+        mantissa + "e" + sign +
+            kotlin.math
+                .abs(exponent)
+                .toString()
+                .padStart(2, '0')
+    }
 }
 
 /**
@@ -209,7 +281,31 @@ class ToolCallF1Metric(
             }
 
             is JsonPrimitive -> {
-                HashableValue.PrimitiveValue(value.toString())
+                when {
+                    value.isString || value == JsonNull -> {
+                        HashableValue.PrimitiveValue(value.toString())
+                    }
+
+                    value.booleanOrNull == true -> {
+                        HashableValue.PrimitiveValue("1")
+                    }
+
+                    value.booleanOrNull == false -> {
+                        HashableValue.PrimitiveValue("0")
+                    }
+
+                    else -> {
+                        val raw = value.content
+                        val number =
+                            if (raw.any { it == '.' || it.equals('e', ignoreCase = true) }) {
+                                val floating = raw.toDouble()
+                                if (floating.isFinite()) BigDecimal(floating) else null
+                            } else {
+                                BigDecimal(raw)
+                            }
+                        HashableValue.PrimitiveValue(number?.stripTrailingZeros()?.toString() ?: pythonNumber(raw))
+                    }
+                }
             }
         }
 

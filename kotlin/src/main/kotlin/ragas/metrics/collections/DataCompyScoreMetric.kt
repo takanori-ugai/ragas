@@ -5,7 +5,6 @@ import ragas.metrics.MetricOutputType
 import ragas.metrics.MetricType
 import ragas.metrics.SingleTurnMetric
 import ragas.model.SingleTurnSample
-import kotlin.math.max
 
 /**
  * Implements [DataCompyScoreMetric].
@@ -94,11 +93,11 @@ class DataCompyScoreMetric(
         if (columns.isEmpty()) {
             return 0
         }
-        val maxRows = max(reference.rows.size, response.rows.size)
+        val sharedRows = minOf(reference.rows.size, response.rows.size)
         var count = 0
-        for (idx in 0 until maxRows) {
-            val leftRow = reference.rows.getOrNull(idx).orEmpty()
-            val rightRow = response.rows.getOrNull(idx).orEmpty()
+        for (idx in 0 until sharedRows) {
+            val leftRow = reference.rows[idx]
+            val rightRow = response.rows[idx]
             val matches =
                 columns.all { column ->
                     leftRow[column].orEmpty() == rightRow[column].orEmpty()
@@ -128,18 +127,10 @@ class DataCompyScoreMetric(
         response: CsvTable,
         column: String,
     ): Boolean {
-        val maxRows = max(reference.rows.size, response.rows.size)
-        for (idx in 0 until maxRows) {
-            val left =
-                reference.rows
-                    .getOrNull(idx)
-                    ?.get(column)
-                    .orEmpty()
-            val right =
-                response.rows
-                    .getOrNull(idx)
-                    ?.get(column)
-                    .orEmpty()
+        val sharedRows = minOf(reference.rows.size, response.rows.size)
+        for (idx in 0 until sharedRows) {
+            val left = reference.rows[idx][column]
+            val right = response.rows[idx][column]
             if (left != right) {
                 return false
             }
@@ -153,7 +144,7 @@ class DataCompyScoreMetric(
             return null
         }
 
-        val header = records.first().map { it.trim() }
+        val header = records.first().map { it.trim().lowercase() }
         if (header.isEmpty()) {
             return null
         }

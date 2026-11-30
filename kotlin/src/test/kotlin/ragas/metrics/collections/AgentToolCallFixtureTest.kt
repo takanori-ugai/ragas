@@ -18,6 +18,25 @@ import kotlin.test.assertTrue
 
 class AgentToolCallFixtureTest {
     @Test
+    fun accuracyComparesStringsWhileF1UsesPythonNumericEquality() =
+        runBlocking {
+            fun call(raw: String) = ToolCall("lookup", mapOf("value" to Json.parseToJsonElement(raw)))
+
+            fun sample(
+                actual: String,
+                expected: String,
+            ) = MultiTurnSample(
+                userInput = listOf(AiMessage("calls", toolCalls = listOf(call(actual)))),
+                referenceToolCalls = listOf(call(expected)),
+            )
+            assertEquals(1.0, ToolCallAccuracyMetric().multiTurnAscore(sample("42", "\"42\"")))
+            assertEquals(1.0, ToolCallF1Metric().multiTurnAscore(sample("true", "1.0")))
+            assertEquals(0.0, ToolCallF1Metric().multiTurnAscore(sample("42", "\"42\"")))
+            val contains = ToolCallAccuracyMetric(argComparisonMetric = StringPresence())
+            assertEquals(1.0, contains.multiTurnAscore(sample("\"London, UK\"", "\"London\"")))
+        }
+
+    @Test
     fun toolCallAccuracyMatchesFixtureScoreBands() =
         runBlocking {
             val fixture = AgentFixtureTestSupport.readFixture(FIXTURE_PATH)
@@ -93,7 +112,7 @@ class AgentToolCallFixtureTest {
     }
 
     @Test
-    fun toolCallAccuracyRelaxedIgnoresNestedObjectKeyOrderInSortKey() =
+    fun toolCallAccuracyUsesPythonDictionaryReprForNestedArguments() =
         runBlocking {
             val metric = ToolCallAccuracyMetric(strictOrder = false)
             val sample =
@@ -129,7 +148,7 @@ class AgentToolCallFixtureTest {
                 )
 
             val score = (metric.multiTurnAscore(sample) as Number).toDouble()
-            assertTrue(abs(score - 1.0) < 1e-9, "expected relaxed score=1.0 actual=$score")
+            assertEquals(0.0, score)
         }
 
     @Test
