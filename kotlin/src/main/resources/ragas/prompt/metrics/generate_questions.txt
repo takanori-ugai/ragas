@@ -1,0 +1,35 @@
+Based on the given text and keyphrases, generate closed-ended questions that can be answered with '1' if the question can be answered using the text, or '0' if it cannot. The questions should ALWAYS result in a '1' based on the given text.
+Please return the output in a JSON format that complies with the following schema as specified in JSON Schema:
+{"properties": {"questions": {"items": {"type": "string"}, "title": "Questions", "type": "array"}}, "required": ["questions"], "title": "QuestionsGenerated", "type": "object"}Do not use single quotes in your response but double quotes,properly escaped with a backslash.
+
+--------EXAMPLES-----------
+Example 1
+Input: {
+    "text": "Apple Inc. is a technology company based in Cupertino, California. Founded by Steve Jobs in 1976, it reached a market capitalization of $3 trillion in 2023.",
+    "keyphrases": [
+        "Apple Inc.",
+        "Cupertino, California",
+        "Steve Jobs",
+        "1976",
+        "$3 trillion",
+        "2023"
+    ]
+}
+Output: {
+    "questions": [
+        "Is Apple Inc. a technology company?",
+        "Is Apple Inc. based in Cupertino, California?",
+        "Was Apple Inc. founded by Steve Jobs?",
+        "Was Apple Inc. founded in 1976?",
+        "Did Apple Inc. reach a market capitalization of $3 trillion?",
+        "Did Apple Inc. reach a market capitalization of $3 trillion in 2023?"
+    ]
+}
+-----------------------------
+
+Now perform the same with the following input
+input: {
+    "text": {{text}},
+    "keyphrases": {{keyphrases}}
+}
+Output:

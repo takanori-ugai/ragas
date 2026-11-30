@@ -13,6 +13,7 @@ import ragas.metrics.SingleTurnMetric
 import ragas.metrics.clamp01
 import ragas.metrics.tokenSet
 import ragas.model.SingleTurnSample
+import ragas.prompt.metrics.contextRecallPrompt
 import ragas.runtime.RunConfig
 
 /**
@@ -64,22 +65,7 @@ class ContextRecallMetric(
         require(reference.isNotBlank()) { "reference cannot be empty" }
         require(retrieved.isNotEmpty()) { "retrieved_contexts cannot be empty" }
 
-        val prompt =
-            buildString {
-                appendLine("Given question, context, and answer, classify each answer sentence as attributable to context.")
-                appendLine("Use attributed=1 for attributable, attributed=0 otherwise.")
-                appendLine("Return JSON only with this shape:")
-                appendLine("{\"classifications\":[{\"statement\":\"...\",\"reason\":\"...\",\"attributed\":0}]}")
-                appendLine()
-                appendLine("Input:")
-                appendLine(
-                    "{\"question\":${JsonPrimitive(
-                        question,
-                    )},\"context\":${JsonPrimitive(retrieved.joinToString("\n"))},\"answer\":${JsonPrimitive(reference)}}",
-                )
-                append("Output:")
-            }
-
+        val prompt = contextRecallPrompt(question, retrieved.joinToString("\n"), reference)
         repeat(maxRetries.coerceAtLeast(1)) {
             try {
                 val raw =

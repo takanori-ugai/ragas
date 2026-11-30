@@ -19,6 +19,10 @@ import ragas.metrics.jaccardSimilarity
 import ragas.metrics.tokenSet
 import ragas.metrics.tokenize
 import ragas.model.SingleTurnSample
+import ragas.prompt.metrics.answerAccuracyJudge1Prompt
+import ragas.prompt.metrics.answerAccuracyJudge2Prompt
+import ragas.prompt.metrics.correctnessClassifierPrompt
+import ragas.prompt.metrics.statementGeneratorPrompt
 import ragas.runtime.RunConfig
 import kotlin.math.pow
 
@@ -78,57 +82,14 @@ class AnswerAccuracyMetric(
         require(response.isNotEmpty()) { "response is missing. Please add response to the test sample." }
         require(reference.isNotEmpty()) { "reference is missing. Please add reference to the test sample." }
 
-        val judge1 = getJudgeRating(llmInstance, answerAccuracyJudge1Prompt(question, response, reference))
-        val judge2 = getJudgeRating(llmInstance, answerAccuracyJudge2Prompt(question, reference, response))
-        val score1 = judge1 / 4.0
-        val score2 = judge2 / 4.0
-        return averageScores(score1, score2)
+        return dualJudgeScore(
+            llmInstance,
+            answerAccuracyJudge1Prompt(question, response, reference),
+            answerAccuracyJudge2Prompt(question, reference, response),
+            0..4 step 2,
+            maxRetries,
+        )
     }
-
-    private suspend fun getJudgeRating(
-        llmInstance: BaseRagasLlm,
-        prompt: String,
-    ): Double {
-        repeat(maxRetries.coerceAtLeast(1)) { index ->
-            try {
-                val raw =
-                    llmInstance
-                        .generateText(prompt = prompt)
-                        .generations
-                        .firstOrNull()
-                        ?.text
-                        .orEmpty()
-                val parsed = LlmJsonSupport.parseFirstJsonObject(raw)
-                val rating = parsed?.let { root -> LlmJsonSupport.readIntLike(root, "rating") }
-                val parsedRating = rating ?: return@repeat
-                if (parsedRating in setOf(0, 2, 4)) {
-                    return parsedRating.toDouble()
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Exception) {
-                // Mirror Python retry behavior by trying again up to maxRetries.
-            }
-            if (index == maxRetries.coerceAtLeast(1) - 1) {
-                return Double.NaN
-            }
-        }
-        return Double.NaN
-    }
-
-    private fun averageScores(
-        score1: Double,
-        score2: Double,
-    ): Double =
-        if (!score1.isNaN() && !score2.isNaN()) {
-            (score1 + score2) / 2.0
-        } else if (!score1.isNaN()) {
-            score1
-        } else if (!score2.isNaN()) {
-            score2
-        } else {
-            Double.NaN
-        }
 
     private fun fallbackAnswerAccuracyScore(sample: SingleTurnSample): Double {
         val question = sample.userInput.orEmpty().trim()
@@ -184,75 +145,6 @@ class AnswerAccuracyMetric(
         const val DISJOINT_NUMBER_PENALTY = 0.2
     }
 }
-
-private fun answerAccuracyJudge1Prompt(
-    query: String,
-    userAnswer: String,
-    referenceAnswer: String,
-): String =
-    buildString {
-        appendLine(
-            "Instruction: You are a world class state of the art assistant for rating a User Answer " +
-                "given a Question. The Question is completely answered by the Reference Answer.",
-        )
-        appendLine(
-            "Say 4, if User Answer is full contained and equivalent to Reference Answer in all terms, " +
-                "topics, numbers, metrics, dates and units.",
-        )
-        appendLine(
-            "Say 2, if User Answer is partially contained and almost equivalent to Reference Answer in all terms, " +
-                "topics, numbers, metrics, dates and units.",
-        )
-        appendLine(
-            "Say 0, if User Answer is not contained in Reference Answer or not accurate in all terms, " +
-                "topics, numbers, metrics, dates and units or the User Answer do not answer the question.",
-        )
-        appendLine(
-            "Do not explain or justify your rating. Your rating must be only 4, 2 or 0 according to " +
-                "the instructions above.",
-        )
-        appendLine("Return your response as JSON in this format: {\"rating\": X} where X is 0, 2, or 4.")
-        appendLine()
-        appendLine("### Question: ${kotlinx.serialization.json.JsonPrimitive(query)}")
-        appendLine("### User Answer: ${kotlinx.serialization.json.JsonPrimitive(userAnswer)}")
-        appendLine("### Reference Answer: ${kotlinx.serialization.json.JsonPrimitive(referenceAnswer)}")
-        append("The rating is:")
-    }
-
-private fun answerAccuracyJudge2Prompt(
-    query: String,
-    userAnswer: String,
-    referenceAnswer: String,
-): String =
-    buildString {
-        appendLine("I will rate the User Answer in comparison to the Reference Answer for a given Question.")
-        appendLine(
-            "A rating of 4 indicates that the User Answer is entirely consistent with the Reference Answer, " +
-                "covering all aspects, topics, numbers, metrics, dates, and units.",
-        )
-        appendLine(
-            "A rating of 2 signifies that the User Answer is mostly aligned with the Reference Answer, " +
-                "with minor discrepancies in some areas.",
-        )
-        appendLine(
-            "A rating of 0 means that the User Answer is either inaccurate, incomplete, or unrelated to " +
-                "the Reference Answer, or it fails to address the Question.",
-        )
-        appendLine(
-            "I will provide the rating without any explanation or justification, adhering to the following " +
-                "scale: 0 (no match), 2 (partial match), 4 (exact match).",
-        )
-        appendLine("Do not explain or justify my rating. My rating must be only 4, 2 or 0 only.")
-        appendLine("Return your response as JSON in this format: {\"rating\": X} where X is 0, 2, or 4.")
-        appendLine()
-        appendLine("Question: ${kotlinx.serialization.json.JsonPrimitive(query)}")
-        appendLine()
-        appendLine("Reference Answer: ${kotlinx.serialization.json.JsonPrimitive(referenceAnswer)}")
-        appendLine()
-        appendLine("User Answer: ${kotlinx.serialization.json.JsonPrimitive(userAnswer)}")
-        appendLine()
-        append("Rating: ")
-    }
 
 /**
  * Computes answer correctness from factual consistency and semantic similarity.
@@ -357,7 +249,7 @@ class AnswerCorrectnessMetric(
     ): List<String> {
         val raw =
             llmInstance
-                .generateText(prompt = answerCorrectnessStatementGeneratorPrompt(question, answer))
+                .generateText(prompt = statementGeneratorPrompt(question, answer))
                 .generations
                 .firstOrNull()
                 ?.text
@@ -376,7 +268,7 @@ class AnswerCorrectnessMetric(
             llmInstance
                 .generateText(
                     prompt =
-                        answerCorrectnessClassifierPrompt(
+                        correctnessClassifierPrompt(
                             question = question,
                             answerStatements = answerStatements,
                             groundTruthStatements = groundTruthStatements,
@@ -590,53 +482,6 @@ private data class ClassificationCounts(
     val fp: Int,
     val fn: Int,
 )
-
-private fun answerCorrectnessStatementGeneratorPrompt(
-    question: String,
-    answer: String,
-): String =
-    buildString {
-        appendLine("Given a question and an answer, analyze the complexity of each sentence in the answer.")
-        appendLine("Break down each sentence into one or more fully understandable statements.")
-        appendLine("Ensure that no pronouns are used in any statement.")
-        appendLine("Return JSON only with this shape: {\"statements\": [\"...\"]}")
-        appendLine()
-        appendLine("Input:")
-        appendLine("{\"question\":${JsonPrimitive(question)},\"answer\":${JsonPrimitive(answer)}}")
-        append("Output:")
-    }
-
-private fun answerCorrectnessClassifierPrompt(
-    question: String,
-    answerStatements: List<String>,
-    groundTruthStatements: List<String>,
-): String {
-    val answerJson =
-        answerStatements.joinToString(
-            separator = ",",
-            prefix = "[",
-            postfix = "]",
-        ) { statement -> JsonPrimitive(statement).toString() }
-    val groundTruthJson =
-        groundTruthStatements.joinToString(
-            separator = ",",
-            prefix = "[",
-            postfix = "]",
-        ) { statement -> JsonPrimitive(statement).toString() }
-    return buildString {
-        appendLine("Given a ground truth and answer statements, classify into TP, FP, and FN.")
-        appendLine("TP: answer statements directly supported by one or more ground truth statements.")
-        appendLine("FP: answer statements not directly supported by any ground truth statement.")
-        appendLine("FN: ground truth statements not present in answer.")
-        appendLine("Each statement can only belong to one category.")
-        appendLine("Return JSON only with this shape:")
-        appendLine("{\"TP\":[{\"statement\":\"...\",\"reason\":\"...\"}],\"FP\":[...],\"FN\":[...]}")
-        appendLine()
-        appendLine("Input:")
-        appendLine("{\"question\":${JsonPrimitive(question)},\"answer\":$answerJson,\"ground_truth\":$groundTruthJson}")
-        append("Output:")
-    }
-}
 
 private fun JsonObject.countArrayEntries(key: String): Int = (this[key] as? JsonArray)?.size ?: 0
 

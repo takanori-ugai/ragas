@@ -12,6 +12,8 @@ import ragas.metrics.SingleTurnMetric
 import ragas.metrics.clamp01
 import ragas.metrics.tokenSet
 import ragas.model.SingleTurnSample
+import ragas.prompt.metrics.nliStatementPrompt
+import ragas.prompt.metrics.statementGeneratorPrompt
 import ragas.runtime.RunConfig
 
 /**
@@ -101,36 +103,7 @@ class FaithfulnessMetric(
         response: String,
         llmInstance: BaseRagasLlm,
     ): List<String> {
-        val prompt =
-            buildString {
-                appendLine(
-                    "Given a question and an answer, analyze the complexity of each sentence in the answer. " +
-                        "Break down each sentence into one or more fully understandable statements. " +
-                        "Ensure that no pronouns are used in any statement.",
-                )
-                appendLine("Return JSON only with this shape: {\"statements\": [\"...\"]}")
-                appendLine()
-                appendLine("Example:")
-                appendLine("Question: Who was Albert Einstein and what is he best known for?")
-                appendLine(
-                    "Answer: He was a German-born theoretical physicist, widely acknowledged to be one " +
-                        "of the greatest and most influential physicists of all time. " +
-                        "He was best known for developing the theory of relativity, he also made important " +
-                        "contributions to the development of the theory of quantum mechanics.",
-                )
-                appendLine(
-                    "Output: {\"statements\": [" +
-                        "\"Albert Einstein was a German-born theoretical physicist.\"," +
-                        "\"Albert Einstein is recognized as one of the greatest and most influential physicists of all time.\"," +
-                        "\"Albert Einstein was best known for developing the theory of relativity.\"," +
-                        "\"Albert Einstein made important contributions to the development of the theory of quantum mechanics.\"" +
-                        "]}",
-                )
-                appendLine()
-                appendLine("Question: ${JsonPrimitive(question)}")
-                appendLine("Answer: ${JsonPrimitive(response)}")
-                append("Output:")
-            }
+        val prompt = statementGeneratorPrompt(question, response)
         val raw =
             llmInstance
                 .generateText(prompt = prompt)
@@ -147,53 +120,7 @@ class FaithfulnessMetric(
         context: String,
         llmInstance: BaseRagasLlm,
     ): List<Int> {
-        val statementsJson =
-            statements.joinToString(
-                separator = ",",
-                prefix = "[",
-                postfix = "]",
-            ) { statement -> JsonPrimitive(statement).toString() }
-        val prompt =
-            buildString {
-                appendLine(
-                    "Your task is to judge the faithfulness of a series of statements based on a given context. " +
-                        "For each statement you must return verdict as 1 if the statement can be directly inferred " +
-                        "based on the context or 0 if the statement can not be directly inferred based on the context.",
-                )
-                appendLine("Return JSON only with this shape:")
-                appendLine("{\"statements\":[{\"statement\":\"...\",\"reason\":\"...\",\"verdict\":0}]}")
-                appendLine()
-                appendLine("Example:")
-                appendLine(
-                    "Context: John is a student at XYZ University. He is pursuing a degree in Computer Science. " +
-                        "He is enrolled in several courses this semester, including Data Structures, Algorithms, " +
-                        "and Database Management. John is a diligent student and spends a significant amount of " +
-                        "time studying and completing assignments. He often stays late in the library to work on his projects.",
-                )
-                appendLine(
-                    "Statements: [\"John is majoring in Biology.\"," +
-                        "\"John is taking a course on Artificial Intelligence.\"," +
-                        "\"John is a dedicated student.\"," +
-                        "\"John has a part-time job.\"]",
-                )
-                appendLine(
-                    "Output: {\"statements\":[" +
-                        "{\"statement\":\"John is majoring in Biology.\"," +
-                        "\"reason\":\"John's major is explicitly stated as Computer Science, not Biology.\",\"verdict\":0}," +
-                        "{\"statement\":\"John is taking a course on Artificial Intelligence.\"," +
-                        "\"reason\":\"The context lists Data Structures, Algorithms, " +
-                        "and Database Management but not AI.\",\"verdict\":0}," +
-                        "{\"statement\":\"John is a dedicated student.\"," +
-                        "\"reason\":\"The context states John is diligent and spends significant time studying.\",\"verdict\":1}," +
-                        "{\"statement\":\"John has a part-time job.\"," +
-                        "\"reason\":\"There is no information in the context about a part-time job.\",\"verdict\":0}" +
-                        "]}",
-                )
-                appendLine()
-                appendLine("Context: ${JsonPrimitive(context)}")
-                appendLine("Statements: $statementsJson")
-                append("Output:")
-            }
+        val prompt = nliStatementPrompt(context, statements)
         val raw =
             llmInstance
                 .generateText(prompt = prompt)

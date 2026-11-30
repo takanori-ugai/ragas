@@ -15,6 +15,11 @@ import ragas.metrics.clamp01
 import ragas.metrics.defaults.LlmJsonSupport
 import ragas.metrics.tokenize
 import ragas.model.SingleTurnSample
+import ragas.prompt.metrics.extractKeyphrasesPrompt
+import ragas.prompt.metrics.generateAnswersPrompt
+import ragas.prompt.metrics.generateQuestionsPrompt
+import ragas.prompt.metrics.noiseNliStatementPrompt
+import ragas.prompt.metrics.statementGeneratorPrompt
 import ragas.runtime.RunConfig
 
 /**
@@ -128,7 +133,7 @@ class NoiseSensitivityMetric(
         withRetries {
             val raw =
                 llmInstance
-                    .generateText(prompt = noiseStatementGeneratorPrompt(question, text))
+                    .generateText(prompt = statementGeneratorPrompt(question, text))
                     .generations
                     .firstOrNull()
                     ?.text
@@ -145,7 +150,7 @@ class NoiseSensitivityMetric(
         withRetries {
             val raw =
                 llmInstance
-                    .generateText(prompt = noiseFaithfulnessPrompt(context, statements))
+                    .generateText(prompt = noiseNliStatementPrompt(context, statements))
                     .generations
                     .firstOrNull()
                     ?.text
@@ -290,43 +295,6 @@ class NoiseSensitivityMetric(
     }
 }
 
-private fun noiseStatementGeneratorPrompt(
-    question: String,
-    text: String,
-): String =
-    buildString {
-        appendLine("Given a question and an answer, analyze the complexity of each sentence in the answer.")
-        appendLine("Break down each sentence into one or more fully understandable statements.")
-        appendLine("Ensure that no pronouns are used in any statement.")
-        appendLine("Return JSON only with this shape: {\"statements\":[\"...\"]}")
-        appendLine()
-        appendLine("Input:")
-        appendLine("{\"question\":${JsonPrimitive(question)},\"answer\":${JsonPrimitive(text)}}")
-        append("Output:")
-    }
-
-private fun noiseFaithfulnessPrompt(
-    context: String,
-    statements: List<String>,
-): String {
-    val statementsJson =
-        statements.joinToString(
-            separator = ",",
-            prefix = "[",
-            postfix = "]",
-        ) { statement -> JsonPrimitive(statement).toString() }
-    return buildString {
-        appendLine("Your task is to judge the faithfulness of statements based on a given context.")
-        appendLine("For each statement, return verdict as 1 if directly inferable from context, else 0.")
-        appendLine("Return JSON only with this shape:")
-        appendLine("{\"statements\":[{\"statement\":\"...\",\"reason\":\"...\",\"verdict\":0}]}")
-        appendLine()
-        appendLine("Input:")
-        appendLine("{\"context\":${JsonPrimitive(context)},\"statements\":$statementsJson}")
-        append("Output:")
-    }
-}
-
 /**
  * Scores summary quality from coverage and optional conciseness.
  *
@@ -423,7 +391,7 @@ class SummaryScoreMetric(
         withRetries {
             val raw =
                 llmInstance
-                    .generateText(prompt = summaryExtractKeyphrasesPrompt(text))
+                    .generateText(prompt = extractKeyphrasesPrompt(text))
                     .generations
                     .firstOrNull()
                     ?.text
@@ -440,7 +408,7 @@ class SummaryScoreMetric(
         withRetries {
             val raw =
                 llmInstance
-                    .generateText(prompt = summaryGenerateQuestionsPrompt(text, keyphrases))
+                    .generateText(prompt = generateQuestionsPrompt(text, keyphrases))
                     .generations
                     .firstOrNull()
                     ?.text
@@ -457,7 +425,7 @@ class SummaryScoreMetric(
         withRetries {
             val raw =
                 llmInstance
-                    .generateText(prompt = summaryGenerateAnswersPrompt(summary, questions))
+                    .generateText(prompt = generateAnswersPrompt(summary, questions))
                     .generations
                     .firstOrNull()
                     ?.text
@@ -572,56 +540,5 @@ class SummaryScoreMetric(
     private companion object {
         val KEYPHRASE_REGEX =
             Regex("\\b(?:[A-Z][a-zA-Z0-9-]*(?:\\s+[A-Z][a-zA-Z0-9-]*)*|\\d{4}|\\$\\d+(?:[.,]\\d+)?\\s*(?:trillion|billion|million)?)\\b")
-    }
-}
-
-private fun summaryExtractKeyphrasesPrompt(text: String): String =
-    buildString {
-        appendLine("Extract keyphrases of type: Person, Organization, Location, Date/Time, Monetary Values, and Percentages.")
-        appendLine("Return JSON only with this shape: {\"keyphrases\":[\"...\"]}")
-        appendLine()
-        appendLine("Input:")
-        appendLine("{\"text\":${JsonPrimitive(text)}}")
-        append("Output:")
-    }
-
-private fun summaryGenerateQuestionsPrompt(
-    text: String,
-    keyphrases: List<String>,
-): String {
-    val keyphrasesJson =
-        keyphrases.joinToString(
-            separator = ",",
-            prefix = "[",
-            postfix = "]",
-        ) { keyphrase -> JsonPrimitive(keyphrase).toString() }
-    return buildString {
-        appendLine("Based on the given text and keyphrases, generate closed-ended questions.")
-        appendLine("Questions should ALWAYS be answerable as '1' from the given text.")
-        appendLine("Return JSON only with this shape: {\"questions\":[\"...\"]}")
-        appendLine()
-        appendLine("Input:")
-        appendLine("{\"text\":${JsonPrimitive(text)},\"keyphrases\":$keyphrasesJson}")
-        append("Output:")
-    }
-}
-
-private fun summaryGenerateAnswersPrompt(
-    summary: String,
-    questions: List<String>,
-): String {
-    val questionsJson =
-        questions.joinToString(
-            separator = ",",
-            prefix = "[",
-            postfix = "]",
-        ) { question -> JsonPrimitive(question).toString() }
-    return buildString {
-        appendLine("Given a summary and close-ended questions, return '1' or '0' for each question.")
-        appendLine("Return JSON only with this shape: {\"answers\":[\"1\",\"0\"]}")
-        appendLine()
-        appendLine("Input:")
-        appendLine("{\"summary\":${JsonPrimitive(summary)},\"questions\":$questionsJson}")
-        append("Output:")
     }
 }

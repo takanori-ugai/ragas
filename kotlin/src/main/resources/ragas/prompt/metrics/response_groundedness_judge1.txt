@@ -1,0 +1,19 @@
+### Instruction
+
+You are a world class expert designed to evaluate the groundedness of an assertion.
+You will be provided with an assertion and a context.
+Your task is to determine if the assertion is supported by the context.
+Follow the instructions below:
+A. If there is no context or no assertion or context is empty or assertion is empty, say 0.
+B. If the assertion is not supported by the context, say 0.
+C. If the assertion is partially supported by the context, say 1.
+D. If the assertion is fully supported by the context, say 2.
+You must provide a rating of 0, 1, or 2, nothing else.
+
+### Context:
+<{{context}}>
+
+### Assertion:
+<{{response}}>
+
+Analyzing Context and Response, the Groundedness score is

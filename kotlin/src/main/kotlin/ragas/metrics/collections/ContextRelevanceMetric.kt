@@ -1,12 +1,16 @@
 package ragas.metrics.collections
 
+import ragas.llms.BaseRagasLlm
 import ragas.metrics.BaseMetric
 import ragas.metrics.MetricOutputType
 import ragas.metrics.MetricType
+import ragas.metrics.MetricWithLlm
 import ragas.metrics.SingleTurnMetric
 import ragas.metrics.clamp01
 import ragas.metrics.tokenSet
 import ragas.model.SingleTurnSample
+import ragas.prompt.metrics.contextRelevanceJudge1Prompt
+import ragas.prompt.metrics.contextRelevanceJudge2Prompt
 
 /**
  * Measures how well retrieved contexts cover the user query.
@@ -14,13 +18,17 @@ import ragas.model.SingleTurnSample
  * Uses token-overlap coverage between `user_input` and `retrieved_contexts`,
  * blending global query coverage and average per-context coverage.
  */
-class ContextRelevanceMetric :
-    BaseMetric(
+class ContextRelevanceMetric(
+    private val maxRetries: Int = 5,
+) : BaseMetric(
         name = "context_relevance",
         requiredColumns = mapOf(MetricType.SINGLE_TURN to setOf("user_input", "retrieved_contexts")),
         outputType = MetricOutputType.CONTINUOUS,
     ),
-    SingleTurnMetric {
+    SingleTurnMetric,
+    MetricWithLlm {
+    override var llm: BaseRagasLlm? = null
+
     /**
      * Computes context relevance from query/context token overlap signals.
      *
@@ -30,6 +38,19 @@ class ContextRelevanceMetric :
      * @param sample Evaluation sample to score.
      */
     override suspend fun singleTurnAscore(sample: SingleTurnSample): Any {
+        llm?.let { model ->
+            val query = requireNotNull(sample.userInput)
+            val context = requireNotNull(sample.retrievedContexts).joinToString("\n")
+            if (query.isBlank() || context.isBlank()) return 0.0
+            if (context.trim() in query.trim()) return 0.0
+            return dualJudgeScore(
+                model,
+                contextRelevanceJudge1Prompt(query, context),
+                contextRelevanceJudge2Prompt(query, context),
+                0..2,
+                maxRetries,
+            )
+        }
         val userInput = sample.userInput.orEmpty().trim()
         val contexts = sample.retrievedContexts.orEmpty().filter { it.isNotBlank() }
         if (userInput.isBlank() || contexts.isEmpty()) {
