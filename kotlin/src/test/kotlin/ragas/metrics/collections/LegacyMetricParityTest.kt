@@ -1,0 +1,64 @@
+package ragas.metrics.collections
+
+import kotlinx.coroutines.runBlocking
+import ragas.metrics.quotedSpansAlignment
+import ragas.model.SingleTurnSample
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
+
+class LegacyMetricParityTest {
+    @Test
+    fun quotedSpansAreWeightedAcrossTheDataset() {
+        val scores =
+            quotedSpansAlignment(
+                listOf("'one quoted span'", "'another quoted span' and 'a third one'"),
+                listOf(listOf("one quoted span"), emptyList()),
+            )
+        assertEquals(1.0 / 3, scores["citation_alignment_quoted_spans"])
+        assertEquals(1.0, scores["matched"])
+        assertEquals(3.0, scores["total"])
+        assertEquals(0.0, quotedSpansAlignment(emptyList(), emptyList())["citation_alignment_quoted_spans"])
+    }
+
+    @Test
+    fun stringMetricsDistinguishMissingEmptyAndUnicodeInputs() =
+        runBlocking {
+            val empty = SingleTurnSample(response = "hello", reference = "")
+            assertEquals(1.0, StringPresence().singleTurnAscore(empty))
+            assertEquals(0.0, ExactMatch().singleTurnAscore(empty.copy(response = null)))
+            assertFailsWith<IllegalArgumentException> { StringPresence().singleTurnAscore(empty.copy(response = null)) }
+            for (measure in DistanceMeasure.entries) {
+                val metric = NonLLMStringSimilarity(distanceMeasure = measure)
+                assertEquals(0.0, metric.singleTurnAscore(SingleTurnSample(response = "😀", reference = "😁")))
+            }
+            val winkler = NonLLMStringSimilarity(distanceMeasure = DistanceMeasure.JARO_WINKLER)
+            val lowSimilarity = winkler.singleTurnAscore(SingleTurnSample(response = "abc", reference = "axy")) as Double
+            assertEquals(5.0 / 9, lowSimilarity, 1e-12)
+        }
+
+    @Test
+    fun idScoresPreserveLiteralIdsAndUseDistinctDenominators() =
+        runBlocking {
+            val sample = SingleTurnSample(retrievedContextIds = listOf("x ", "", ""), referenceContextIds = listOf("x", "", "y"))
+            val precision = IdBasedContextPrecisionMetric()
+            val recall = IdBasedContextRecallMetric()
+            assertEquals(0.5, precision.singleTurnAscore(sample))
+            assertEquals(1.0 / 3, recall.singleTurnAscore(sample))
+            assertTrue((precision.singleTurnAscore(sample.copy(retrievedContextIds = emptyList())) as Double).isNaN())
+            assertTrue((recall.singleTurnAscore(sample.copy(referenceContextIds = emptyList())) as Double).isNaN())
+        }
+
+    @Test
+    fun textRetrievalUsesRankForPrecisionAndStrictThresholdForRecall() =
+        runBlocking {
+            val sample = SingleTurnSample(retrievedContexts = listOf("zz", "ab"), referenceContexts = listOf("ac", "zz"))
+            val precision = NonLlmContextPrecisionWithReferenceMetric()
+            val recall = NonLlmContextRecallMetric()
+            assertEquals(1.0, precision.singleTurnAscore(sample), 1e-9)
+            assertEquals(0.5, recall.singleTurnAscore(sample))
+            assertEquals(0.5, precision.singleTurnAscore(sample.copy(referenceContexts = listOf("ac"))), 1e-9)
+            assertTrue(recall.singleTurnAscore(sample.copy(referenceContexts = emptyList())).isNaN())
+        }
+}

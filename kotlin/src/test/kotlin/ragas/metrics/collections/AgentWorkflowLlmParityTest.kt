@@ -8,6 +8,7 @@ import ragas.llms.LlmResult
 import ragas.model.AiMessage
 import ragas.model.HumanMessage
 import ragas.model.MultiTurnSample
+import ragas.model.SingleTurnSample
 import ragas.model.ToolCall
 import ragas.model.ToolMessage
 import ragas.runtime.RunConfig
@@ -17,6 +18,31 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class AgentWorkflowLlmParityTest {
+    @Test
+    fun criteriaAndSqlJudgesUseTheModelVerdict() =
+        runBlocking {
+            val sample = SingleTurnSample(response = "generated", reference = "expected", referenceContexts = listOf("table schema"))
+            val llm =
+                ScriptedAgentWorkflowLlm(
+                    listOf(
+                        """{"reason":"ok","verdict":1}""",
+                        """{"reason":"partial","score":3}""",
+                        """{"equivalence":false}""",
+                        """{"entities":["A","A","B"]}""",
+                        """{"entities":["A"]}""",
+                    ),
+                )
+            assertEquals(1, AspectCritic("aspect", "is correct", llm).singleTurnAscore(sample))
+            val conversation = MultiTurnSample(userInput = listOf(HumanMessage("hello")), reference = "greeting")
+            assertEquals(3, SimpleCriteriaScore("quality", "grade the greeting", llm).multiTurnAscore(conversation))
+            assertTrue("greeting" in llm.prompts.last())
+            assertEquals(0.0, LlmSqlEquivalenceMetric(llm).singleTurnAscore(sample))
+            assertTrue("table schema" in llm.prompts.last())
+            val recall = ContextEntityRecallMetric().also { it.llm = llm }
+            val entityScore = recall.singleTurnAscore(sample.copy(retrievedContexts = listOf("source"))) as Double
+            assertEquals(1.0 / (3 + 1e-8), entityScore)
+        }
+
     @Test
     fun goalAccuracyWithReferenceUsesLlmInferenceAndComparison() =
         runBlocking {

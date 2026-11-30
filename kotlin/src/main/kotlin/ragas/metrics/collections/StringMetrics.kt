@@ -30,8 +30,7 @@ class ExactMatch(
         outputType = MetricOutputType.BINARY,
     ),
     SingleTurnMetric {
-    override suspend fun singleTurnAscore(sample: SingleTurnSample): Any =
-        if (sample.reference.orEmpty() == sample.response.orEmpty()) 1.0 else 0.0
+    override suspend fun singleTurnAscore(sample: SingleTurnSample): Any = if (sample.reference == sample.response) 1.0 else 0.0
 }
 
 /**
@@ -46,11 +45,8 @@ class StringPresence(
     ),
     SingleTurnMetric {
     override suspend fun singleTurnAscore(sample: SingleTurnSample): Any {
-        val reference = sample.reference.orEmpty()
-        if (reference.isEmpty()) {
-            return 0.0
-        }
-        val response = sample.response.orEmpty()
+        val reference = requireNotNull(sample.reference)
+        val response = requireNotNull(sample.response)
         return if (reference in response) 1.0 else 0.0
     }
 }
@@ -68,8 +64,8 @@ class NonLLMStringSimilarity(
     ),
     SingleTurnMetric {
     override suspend fun singleTurnAscore(sample: SingleTurnSample): Any {
-        val reference = sample.reference.orEmpty()
-        val response = sample.response.orEmpty()
+        val reference = requireNotNull(sample.reference).codePoints().toArray()
+        val response = requireNotNull(sample.response).codePoints().toArray()
         return clamp01(
             when (distanceMeasure) {
                 DistanceMeasure.LEVENSHTEIN -> levenshteinSimilarity(reference, response)
@@ -82,21 +78,18 @@ class NonLLMStringSimilarity(
 }
 
 private fun levenshteinSimilarity(
-    left: String,
-    right: String,
+    left: IntArray,
+    right: IntArray,
 ): Double {
-    if (left == right) {
+    if (left.contentEquals(right)) {
         return 1.0
     }
     if (left.isEmpty() || right.isEmpty()) {
         return 0.0
     }
-    val leftLen = left.length
-    val rightLen = right.length
+    val leftLen = left.size
+    val rightLen = right.size
     val maxLen = max(leftLen, rightLen)
-    if (maxLen == 0) {
-        return 1.0
-    }
 
     var prev = IntArray(rightLen + 1) { it }
     var curr = IntArray(rightLen + 1)
@@ -120,11 +113,11 @@ private fun levenshteinSimilarity(
 }
 
 private fun hammingSimilarity(
-    left: String,
-    right: String,
+    left: IntArray,
+    right: IntArray,
 ): Double {
-    val leftLen = left.length
-    val rightLen = right.length
+    val leftLen = left.size
+    val rightLen = right.size
     val maxLen = max(leftLen, rightLen)
     if (maxLen == 0) {
         return 1.0
@@ -140,18 +133,18 @@ private fun hammingSimilarity(
 }
 
 private fun jaroSimilarity(
-    left: String,
-    right: String,
+    left: IntArray,
+    right: IntArray,
 ): Double {
-    if (left == right) {
+    if (left.contentEquals(right)) {
         return 1.0
     }
     if (left.isEmpty() || right.isEmpty()) {
         return 0.0
     }
 
-    val leftLen = left.length
-    val rightLen = right.length
+    val leftLen = left.size
+    val rightLen = right.size
     val matchDistance = (max(leftLen, rightLen) / 2) - 1
     if (matchDistance < 0) {
         return 0.0
@@ -198,20 +191,20 @@ private fun jaroSimilarity(
     }
 
     val m = matches.toDouble()
-    val t = (transpositions / 2.0)
+    val t = transpositions / 2
     return ((m / leftLen) + (m / rightLen) + ((m - t) / m)) / 3.0
 }
 
 private fun jaroWinklerSimilarity(
-    left: String,
-    right: String,
+    left: IntArray,
+    right: IntArray,
 ): Double {
     val jaro = jaroSimilarity(left, right)
-    if (jaro <= 0.0) {
-        return 0.0
+    if (jaro <= 0.7) {
+        return jaro
     }
     var prefix = 0
-    val maxPrefix = min(4, min(left.length, right.length))
+    val maxPrefix = min(4, min(left.size, right.size))
     while (prefix < maxPrefix && left[prefix] == right[prefix]) {
         prefix += 1
     }

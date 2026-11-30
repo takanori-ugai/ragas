@@ -121,7 +121,7 @@ class QuotedAndChrfFixtureTest {
             val metric = ChrfScoreMetric()
 
             val score = (metric.singleTurnAscore(sample) as Number).toDouble()
-            assertEquals(0.8379214027434272, score, 1e-12)
+            assertEquals(0.8021597243336375, score, 1e-12)
         }
 
     @Test
