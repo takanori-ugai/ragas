@@ -1,0 +1,26 @@
+Extract keyphrases of type: Person, Organization, Location, Date/Time, Monetary Values, and Percentages.
+Please return the output in a JSON format that complies with the following schema as specified in JSON Schema:
+{"properties": {"keyphrases": {"items": {"type": "string"}, "title": "Keyphrases", "type": "array"}}, "required": ["keyphrases"], "title": "ExtractedKeyphrases", "type": "object"}Do not use single quotes in your response but double quotes,properly escaped with a backslash.
+
+--------EXAMPLES-----------
+Example 1
+Input: {
+    "text": "Apple Inc. is a technology company based in Cupertino, California. Founded by Steve Jobs in 1976, it reached a market capitalization of $3 trillion in 2023."
+}
+Output: {
+    "keyphrases": [
+        "Apple Inc.",
+        "Cupertino, California",
+        "Steve Jobs",
+        "1976",
+        "$3 trillion",
+        "2023"
+    ]
+}
+-----------------------------
+
+Now perform the same with the following input
+input: {
+    "text": {{text}}
+}
+Output:

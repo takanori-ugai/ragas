@@ -1,0 +1,16 @@
+As a specialist in assessing the strength of connections between statements and their given contexts, I will evaluate the level of support an assertion receives from the provided context. Follow these guidelines:
+
+* If the assertion is not supported or context is empty or assertion is empty, assign a score of 0.
+* If the assertion is partially supported, assign a score of 1.
+* If the assertion is fully supported, assign a score of 2.
+
+I will provide a rating of 0, 1, or 2, without any additional information.
+
+---
+**Context:**
+[{{context}}]
+
+**Assertion:**
+[{{response}}]
+
+Do not explain. Based on the provided context and response, the Groundedness score is:

@@ -15,6 +15,7 @@ import ragas.metrics.clamp01
 import ragas.metrics.jaccardSimilarity
 import ragas.metrics.tokenSet
 import ragas.model.SingleTurnSample
+import ragas.prompt.metrics.answerRelevancyPrompt
 import ragas.runtime.RunConfig
 import kotlin.math.sqrt
 
@@ -83,7 +84,7 @@ class AnswerRelevancyMetric(
         repeat(strictness.coerceAtLeast(1)) {
             val raw =
                 llmInstance
-                    .generateText(prompt = answerRelevancePrompt(response))
+                    .generateText(prompt = answerRelevancyPrompt(response))
                     .generations
                     .firstOrNull()
                     ?.text
@@ -116,20 +117,6 @@ class AnswerRelevancyMetric(
         return clamp01(jaccardSimilarity(questionTokens, answerTokens))
     }
 }
-
-private fun answerRelevancePrompt(response: String): String =
-    buildString {
-        appendLine("Generate a question for the given answer and identify if the answer is noncommittal.")
-        appendLine(
-            "Give noncommittal as 1 if the answer is noncommittal (evasive, vague, or ambiguous) and 0 if the answer is substantive.",
-        )
-        appendLine("Examples of noncommittal answers: \"I don't know\", \"I'm not sure\", \"It depends\".")
-        appendLine("Return your response as JSON with this format: {\"question\":\"...\",\"noncommittal\":0}")
-        appendLine()
-        appendLine("Input:")
-        appendLine("{\"response\":${JsonPrimitive(response)}}")
-        append("Output:")
-    }
 
 private fun cosineSimilarity(
     left: List<Float>,

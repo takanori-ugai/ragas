@@ -1,25 +1,33 @@
 package ragas.metrics.collections
 
+import ragas.llms.BaseRagasLlm
 import ragas.metrics.BaseMetric
 import ragas.metrics.MetricOutputType
 import ragas.metrics.MetricType
+import ragas.metrics.MetricWithLlm
 import ragas.metrics.SingleTurnMetric
 import ragas.metrics.clamp01
 import ragas.metrics.tokenSet
 import ragas.model.SingleTurnSample
+import ragas.prompt.metrics.responseGroundednessJudge1Prompt
+import ragas.prompt.metrics.responseGroundednessJudge2Prompt
 
 /**
  * Scores how well the model response is grounded in the retrieved contexts.
  *
  * Returns a continuous score in [0.0, 1.0], where higher is better groundedness.
  */
-class ResponseGroundednessMetric :
-    BaseMetric(
+class ResponseGroundednessMetric(
+    private val maxRetries: Int = 5,
+) : BaseMetric(
         name = "response_groundedness",
         requiredColumns = mapOf(MetricType.SINGLE_TURN to setOf("response", "retrieved_contexts")),
         outputType = MetricOutputType.CONTINUOUS,
     ),
-    SingleTurnMetric {
+    SingleTurnMetric,
+    MetricWithLlm {
+    override var llm: BaseRagasLlm? = null
+
     /**
      * Computes groundedness for a single-turn sample by comparing response support
      * against retrieved contexts, with penalties for unsupported entities and numbers.
@@ -28,6 +36,20 @@ class ResponseGroundednessMetric :
      * @return Groundedness score in [0.0, 1.0].
      */
     override suspend fun singleTurnAscore(sample: SingleTurnSample): Any {
+        llm?.let { model ->
+            val assertion = requireNotNull(sample.response)
+            val context = requireNotNull(sample.retrievedContexts).joinToString("\n")
+            if (assertion.isBlank() || context.isBlank()) return 0.0
+            if (assertion.trim() in context.trim()) return 1.0
+            return dualJudgeScore(
+                model,
+                responseGroundednessJudge1Prompt(assertion, context),
+                responseGroundednessJudge2Prompt(assertion, context),
+                0..2,
+                maxRetries,
+                allowPlainRating = true,
+            )
+        }
         val response = sample.response.orEmpty().trim()
         val contexts = sample.retrievedContexts.orEmpty().filter { it.isNotBlank() }
         if (response.isBlank() || contexts.isEmpty()) {

@@ -1,6 +1,7 @@
 package ragas.metrics.collections
 
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
 import ragas.llms.BaseRagasLlm
 import ragas.metrics.BaseMetric
 import ragas.metrics.MetricOutputType
@@ -9,8 +10,9 @@ import ragas.metrics.MetricWithLlm
 import ragas.metrics.SingleTurnMetric
 import ragas.metrics.clamp01
 import ragas.model.SingleTurnSample
-import ragas.prompt.TypedPrompt
+import ragas.prompt.BasePrompt
 import ragas.prompt.TypedPromptModel
+import ragas.prompt.metrics.extractEntitiesPrompt
 
 /**
  * Implements [IdBasedContextPrecisionMetric].
@@ -62,21 +64,14 @@ class ContextEntityRecallMetric :
     override var llm: BaseRagasLlm? = null
 
     @Serializable
-    private data class EntityText(
-        val text: String,
-    )
-
-    @Serializable
     private data class Entities(
         val entities: List<String>,
     )
 
     private val entityPrompt =
-        TypedPrompt(
-            EntityText.serializer(),
-            Entities.serializer(),
-            TypedPromptModel("Extract unique entities from the text. Treat different mentions of the same entity as a single entity."),
-        )
+        object : BasePrompt<String, Entities>(String.serializer(), Entities.serializer(), TypedPromptModel("")) {
+            override suspend fun format(input: String?): String = extractEntitiesPrompt(requireNotNull(input))
+        }
 
     /**
      * Executes singleTurnAscore.
@@ -84,9 +79,9 @@ class ContextEntityRecallMetric :
      */
     override suspend fun singleTurnAscore(sample: SingleTurnSample): Any {
         llm?.let { model ->
-            val reference = entityPrompt.generate(model, EntityText(requireNotNull(sample.reference))).entities
+            val reference = entityPrompt.generate(model, requireNotNull(sample.reference)).entities
             val contexts = requireNotNull(sample.retrievedContexts).joinToString("\n")
-            val retrieved = entityPrompt.generate(model, EntityText(contexts)).entities
+            val retrieved = entityPrompt.generate(model, contexts).entities
             return reference.toSet().intersect(retrieved.toSet()).size / (reference.size + 1e-8)
         }
         val reference = sample.reference.orEmpty().trim()

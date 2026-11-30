@@ -22,6 +22,8 @@ import ragas.model.ConversationMessage
 import ragas.model.HumanMessage
 import ragas.model.MultiTurnSample
 import ragas.model.SingleTurnSample
+import ragas.prompt.metrics.claimDecompositionPrompt
+import ragas.prompt.metrics.nliStatementPrompt
 import ragas.runtime.RunConfig
 import kotlin.math.pow
 import kotlin.math.round
@@ -158,7 +160,7 @@ class FactualCorrectnessMetric(
             try {
                 val raw =
                     llmInstance
-                        .generateText(prompt = factualClaimDecompositionPrompt(text, atomicity, coverage))
+                        .generateText(prompt = claimDecompositionPrompt(text, atomicity.name.lowercase(), coverage.name.lowercase()))
                         .generations
                         .firstOrNull()
                         ?.text
@@ -186,7 +188,7 @@ class FactualCorrectnessMetric(
             try {
                 val raw =
                     llmInstance
-                        .generateText(prompt = factualNliPrompt(reference, claims))
+                        .generateText(prompt = nliStatementPrompt(reference, claims))
                         .generations
                         .firstOrNull()
                         ?.text
@@ -387,48 +389,6 @@ class FactualCorrectnessMetric(
                 "theory",
                 "model",
             )
-    }
-}
-
-private fun factualClaimDecompositionPrompt(
-    response: String,
-    atomicity: FactualCorrectnessMetric.DecompositionLevel,
-    coverage: FactualCorrectnessMetric.DecompositionLevel,
-): String =
-    buildString {
-        appendLine("Decompose and break down each of the input sentences into one or more standalone statements.")
-        appendLine("Each statement should be a standalone claim that can be independently verified.")
-        appendLine("Follow atomicity and coverage settings from input.")
-        appendLine("Return JSON only with this shape: {\"claims\":[\"...\"]}")
-        appendLine()
-        appendLine("Input:")
-        appendLine(
-            "{\"response\":${JsonPrimitive(
-                response,
-            )},\"atomicity\":${JsonPrimitive(atomicity.name.lowercase())},\"coverage\":${JsonPrimitive(coverage.name.lowercase())}}",
-        )
-        append("Output:")
-    }
-
-private fun factualNliPrompt(
-    context: String,
-    statements: List<String>,
-): String {
-    val statementsJson =
-        statements.joinToString(
-            separator = ",",
-            prefix = "[",
-            postfix = "]",
-        ) { statement -> JsonPrimitive(statement).toString() }
-    return buildString {
-        appendLine("Your task is to judge the faithfulness of statements based on a given context.")
-        appendLine("For each statement, return verdict as 1 if directly inferable from context, else 0.")
-        appendLine("Return JSON only with this shape:")
-        appendLine("{\"statements\":[{\"statement\":\"...\",\"reason\":\"...\",\"verdict\":0}]}")
-        appendLine()
-        appendLine("Input:")
-        appendLine("{\"context\":${JsonPrimitive(context)},\"statements\":$statementsJson}")
-        append("Output:")
     }
 }
 

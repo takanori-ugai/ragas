@@ -11,6 +11,10 @@ import ragas.model.MultiTurnSample
 import ragas.model.SingleTurnSample
 import ragas.model.ToolCall
 import ragas.model.ToolMessage
+import ragas.prompt.metrics.contextRelevanceJudge1Prompt
+import ragas.prompt.metrics.contextRelevanceJudge2Prompt
+import ragas.prompt.metrics.responseGroundednessJudge1Prompt
+import ragas.prompt.metrics.responseGroundednessJudge2Prompt
 import ragas.runtime.RunConfig
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,6 +22,21 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class AgentWorkflowLlmParityTest {
+    @Test
+    fun retrievalJudgesUseBothPythonTemplatesAndNormalizeRatings() =
+        runBlocking {
+            val sample = SingleTurnSample(userInput = "question", response = "assertion", retrievedContexts = listOf("context", "details"))
+            val llm = ScriptedAgentWorkflowLlm(listOf("""{"rating":9}""", """{"rating":1}""", """{"rating":2}""", "invalid", "2"))
+            val relevance = ContextRelevanceMetric(maxRetries = 2).also { it.llm = llm }
+            assertEquals(0.75, relevance.singleTurnAscore(sample))
+            assertEquals(contextRelevanceJudge1Prompt("question", "context\ndetails"), llm.prompts[0])
+            assertEquals(contextRelevanceJudge2Prompt("question", "context\ndetails"), llm.prompts[2])
+            val groundedness = ResponseGroundednessMetric(maxRetries = 1).also { it.llm = llm }
+            assertEquals(1.0, groundedness.singleTurnAscore(sample))
+            assertEquals(responseGroundednessJudge1Prompt("assertion", "context\ndetails"), llm.prompts[3])
+            assertEquals(responseGroundednessJudge2Prompt("assertion", "context\ndetails"), llm.prompts[4])
+        }
+
     @Test
     fun criteriaAndSqlJudgesUseTheModelVerdict() =
         runBlocking {

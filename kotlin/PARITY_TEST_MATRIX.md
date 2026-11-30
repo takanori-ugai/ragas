@@ -64,7 +64,20 @@ matching class name or a passing score-band test alone does not establish equal 
 | `_answer_similarity` | Embedding cosine similarity is available. Threshold validation, a threshold of zero and zero-norm vectors have different behavior in the legacy Python scorer. |
 | `_domain_specific_rubrics`, `_instance_specific_rubrics` | Kotlin collections use rubric heuristics. The legacy Python judges use an LLM and support multi-turn evaluation. |
 | `_multi_modal_faithfulness`, `_multi_modal_relevance` | The collections scores use text overlap and image indicators. Python judges the image contents with a multimodal model. |
-| `_nv_metrics` | Answer Accuracy has a model-backed path. Context Relevance and Response Groundedness use Kotlin heuristics in place of Python's model ratings. |
+| `_nv_metrics` | Answer Accuracy, Context Relevance and Response Groundedness use two judge prompts with a configured model. The latter two retain their heuristic paths when invoked without a model. |
 | `_tool_call_accuracy`, `_tool_call_f1` | Fixtures cover ordering and set-based F1. Python accuracy compares argument string representations and accepts a comparison metric. Kotlin compares JSON values. |
 | `_rouge_score`, `_datacompy_score` | Kotlin contains native implementations and fixture tests. Full compatibility with the Python stemmer, table parser and comparison options remains unverified. |
 | `numeric`, `discrete`, `ranking` | Kotlin primitive metric classes and structured/fallback parser tests exist. Python decorator and validator APIs are separate from these scorers. |
+
+
+### Metric prompts
+
+The 17 prompt functions in `src/ragas/prompt/metrics/*.py` have Kotlin renderers in
+`ragas.prompt.metrics`. Their instructions, schemas and few-shot examples are packaged
+as classpath resources. `MetricPromptsTest` compares the rendered text with 20 Python
+reference outputs, including all four atomicity/coverage combinations, after trimming
+trailing whitespace from template lines. Inputs include quotes, a newline, a backslash,
+a supplementary Unicode character and literal placeholder syntax.
+`AgentWorkflowLlmParityTest` also checks the two retrieval judges through the scoring APIs.
+Python's abstract `BasePrompt.adapt` translation API is separate from the concrete
+prompt functions covered by these comparisons.
