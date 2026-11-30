@@ -54,7 +54,7 @@ class MultiModalFaithfulnessMetric(
         llm?.let { model ->
             val items =
                 listOf("inputs:", requireNotNull(sample.response), "retrieved_contexts: ") + requireNotNull(sample.retrievedContexts)
-            return if (judge.generate(model, items).faithful) 1.0 else 0.0
+            return if (judge.generateImageAwareVerdict(model, items).faithful) 1.0 else 0.0
         }
         val response = sample.response.orEmpty().trim()
         val contexts = sample.retrievedContexts.orEmpty().filter { it.isNotBlank() }

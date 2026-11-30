@@ -6,6 +6,9 @@ import ragas.prompt.PromptContentPart
  * Optional extension for LLMs that accept multimodal content parts.
  */
 interface MultiModalRagasLlm {
+    /** Whether image parts can reach the underlying model. */
+    val supportsImageInput: Boolean get() = true
+
     /**
      * Generates output from multimodal prompt content parts.
      *

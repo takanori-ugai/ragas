@@ -193,6 +193,8 @@ internal open class TrackingRagasLlm private constructor(
     private val onUsage: (TokenUsage) -> Unit,
 ) : BaseRagasLlm,
     MultiModalRagasLlm {
+    override val supportsImageInput: Boolean get() = (delegate as? MultiModalRagasLlm)?.supportsImageInput == true
+
     override var runConfig = delegate.runConfig
         set(value) {
             field = value

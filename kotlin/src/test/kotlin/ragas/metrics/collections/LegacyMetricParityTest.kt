@@ -10,6 +10,30 @@ import kotlin.test.assertTrue
 
 class LegacyMetricParityTest {
     @Test
+    fun quotedSpansCrossCarriageReturnsButStopAtLineFeeds() {
+        val source = listOf(listOf("alpha beta gamma"))
+        for ((separator, expected) in listOf("\r" to 1.0, "\n" to 0.0)) {
+            val result = quotedSpansAlignment(listOf("\"alpha${separator}beta gamma\""), source)
+            assertEquals(expected, result["total"])
+            assertEquals(expected, result["matched"])
+        }
+    }
+
+    @Test
+    fun csvTypeInferenceAndDuplicateColumns() =
+        runBlocking {
+            val reference = "id,price\n001,10\nX,20"
+
+            fun sample(response: String) = SingleTurnSample(reference = reference, response = response)
+            for (mode in DataCompyScoreMetric.Mode.entries) {
+                val metric = DataCompyScoreMetric(mode, DataCompyScoreMetric.Metric.PRECISION)
+                assertEquals(1.0, metric.singleTurnAscore(sample("id,price\n001,10.0\nX,20.0")))
+                assertEquals(0.5, metric.singleTurnAscore(sample("id,price\n1,10.0\nX,20.0")))
+                assertFailsWith<IllegalArgumentException> { metric.singleTurnAscore(sample("A,a\nbad,same")) }
+            }
+        }
+
+    @Test
     fun rougeMatchesPythonTokenizationAndStemming() =
         runBlocking {
             val rouge = RougeScoreMetric()

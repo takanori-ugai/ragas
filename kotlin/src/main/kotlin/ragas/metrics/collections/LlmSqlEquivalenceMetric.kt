@@ -31,6 +31,8 @@ class LlmSqlEquivalenceMetric(
 
     @Serializable
     private data class Verdict(
+        @SerialName("response_query_explaination") val responseExplanation: String,
+        @SerialName("reference_query_explaination") val referenceExplanation: String,
         val equivalence: Boolean,
     )
 

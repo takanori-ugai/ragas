@@ -1,6 +1,6 @@
 package ragas.metrics
 
-private val legacyQuotePattern = Regex("""["'`´](.*?)["'`´]""")
+private val legacyQuotePattern = Regex("""["'`´](.*?)["'`´]""", RegexOption.UNIX_LINES)
 private val unicodeWhitespace = Regex("""(?U)\s+""")
 
 /** Computes the dataset-wide quoted-span match ratio and counts from Python's quoted_spans module. */
