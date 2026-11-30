@@ -7,8 +7,21 @@ import ragas.model.SingleTurnSample
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class SemanticSimilarityMetricParityTest {
+    @Test
+    fun zeroThresholdReturnsCosineAndZeroVectorsAreUndefined() =
+        runBlocking {
+            val embeddings = ScriptedSemanticSimilarityEmbedding(mapOf("A" to listOf(1f, 0f), "  " to listOf(-1f, 0f)))
+            val sample = SingleTurnSample(reference = "A", response = "  ")
+            val continuous = SemanticSimilarityMetric(threshold = 0.0).also { it.embeddings = embeddings }
+            assertEquals(-1.0, continuous.singleTurnAscore(sample))
+            assertTrue((continuous.singleTurnAscore(sample.copy(response = "zero")) as Double).isNaN())
+            val negativeThreshold = SemanticSimilarityMetric(threshold = -0.5).also { it.embeddings = embeddings }
+            assertEquals(0.0, negativeThreshold.singleTurnAscore(sample))
+        }
+
     @Test
     fun defaultPathRequiresEmbeddingsForParitySemantics() =
         runBlocking {

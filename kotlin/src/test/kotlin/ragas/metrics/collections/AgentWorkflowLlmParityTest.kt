@@ -211,7 +211,7 @@ class AgentWorkflowLlmParityTest {
         )
 }
 
-private class ScriptedAgentWorkflowLlm(
+internal class ScriptedAgentWorkflowLlm(
     private val responses: List<Any>,
 ) : BaseRagasLlm {
     override var runConfig: RunConfig = RunConfig()

@@ -16,7 +16,7 @@ import kotlin.math.sqrt
  *
  * @property threshold Similarity threshold.
  */
-class SemanticSimilarityMetric(
+open class SemanticSimilarityMetric(
     name: String = "semantic_similarity",
     private val threshold: Double? = null,
     private val allowLexicalFallback: Boolean = false,
@@ -29,25 +29,19 @@ class SemanticSimilarityMetric(
     MetricWithEmbeddings {
     override var embeddings: BaseRagasEmbedding? = null
 
-    init {
-        require(threshold == null || (threshold.isFinite() && threshold in 0.0..1.0)) {
-            "threshold must be a finite value in [0.0, 1.0], got $threshold"
-        }
-    }
-
     /**
      * Computes semantic similarity between response and reference text.
      *
-     * Returns a continuous similarity score when [threshold] is null.
+     * Returns a continuous similarity score when [threshold] is null or zero.
      * With embeddings, the score is cosine similarity in [-1.0, 1.0].
      * With lexical fallback, the score is clamped to [0.0, 1.0].
-     * When [threshold] is set, returns binary output: `1.0` if score >= threshold, else `0.0`.
+     * For a nonzero [threshold], returns binary output: `1.0` if score >= threshold, else `0.0`.
      *
      * @param sample Evaluation sample to score.
      */
     override suspend fun singleTurnAscore(sample: SingleTurnSample): Any {
-        val reference = sample.reference.orEmpty().ifBlank { " " }
-        val response = sample.response.orEmpty().ifBlank { " " }
+        val reference = requireNotNull(sample.reference).ifEmpty { " " }
+        val response = requireNotNull(sample.response).ifEmpty { " " }
 
         val score =
             embeddings?.let { embeddingModel ->
@@ -61,7 +55,7 @@ class SemanticSimilarityMetric(
                 }
                 lexicalCosineSimilarity(reference, response)
             }
-        if (threshold != null) {
+        if (threshold != null && threshold != 0.0) {
             return if (score >= threshold) 1.0 else 0.0
         }
         return score
@@ -71,12 +65,10 @@ class SemanticSimilarityMetric(
         left: List<Float>,
         right: List<Float>,
     ): Double {
-        if (left.isEmpty() || right.isEmpty()) {
-            return 0.0
-        }
         require(left.size == right.size) {
             "Embedding dimension mismatch: left=${left.size}, right=${right.size}"
         }
+        if (left.isEmpty()) return 0.0
         var dot = 0.0
         var leftNorm = 0.0
         var rightNorm = 0.0
@@ -86,9 +78,6 @@ class SemanticSimilarityMetric(
             dot += l * r
             leftNorm += l * l
             rightNorm += r * r
-        }
-        if (leftNorm == 0.0 || rightNorm == 0.0) {
-            return 0.0
         }
         return dot / (sqrt(leftNorm) * sqrt(rightNorm))
     }
@@ -125,3 +114,8 @@ class SemanticSimilarityMetric(
         return counts
     }
 }
+
+/** Legacy answer-similarity metric with its Python result column name. */
+class AnswerSimilarityMetric(
+    threshold: Double? = null,
+) : SemanticSimilarityMetric(name = "answer_similarity", threshold = threshold)

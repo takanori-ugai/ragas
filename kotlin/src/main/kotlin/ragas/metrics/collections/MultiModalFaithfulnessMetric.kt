@@ -1,10 +1,17 @@
 package ragas.metrics.collections
 
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.builtins.serializer
+import ragas.llms.BaseRagasLlm
 import ragas.metrics.BaseMetric
 import ragas.metrics.MetricOutputType
 import ragas.metrics.MetricType
+import ragas.metrics.MetricWithLlm
 import ragas.metrics.SingleTurnMetric
 import ragas.model.SingleTurnSample
+import ragas.prompt.ImageTextTypedPrompt
+import ragas.prompt.TypedPromptModel
 
 /**
  * Evaluates whether a response is faithful to multimodal (text and image) context evidence.
@@ -16,7 +23,25 @@ class MultiModalFaithfulnessMetric(
         requiredColumns = mapOf(MetricType.SINGLE_TURN to setOf("response", "retrieved_contexts")),
         outputType = MetricOutputType.BINARY,
     ),
-    SingleTurnMetric {
+    SingleTurnMetric,
+    MetricWithLlm {
+    override var llm: BaseRagasLlm? = null
+
+    @Serializable
+    private data class Verdict(
+        val faithful: Boolean,
+    )
+
+    private val judge =
+        ImageTextTypedPrompt(
+            ListSerializer(String.serializer()),
+            Verdict.serializer(),
+            TypedPromptModel(
+                "Does the visual or textual context support the response? Return the boolean field faithful.",
+            ),
+            inputItemsBuilder = { items -> items },
+        )
+
     /**
      * Computes a binary faithfulness score using token-overlap support and multimodal heuristics.
      *
@@ -26,6 +51,11 @@ class MultiModalFaithfulnessMetric(
      * @param sample Evaluation sample to score.
      */
     override suspend fun singleTurnAscore(sample: SingleTurnSample): Any {
+        llm?.let { model ->
+            val items =
+                listOf("inputs:", requireNotNull(sample.response), "retrieved_contexts: ") + requireNotNull(sample.retrievedContexts)
+            return if (judge.generate(model, items).faithful) 1.0 else 0.0
+        }
         val response = sample.response.orEmpty().trim()
         val contexts = sample.retrievedContexts.orEmpty().filter { it.isNotBlank() }
         require(response.isNotBlank()) { "response is missing. Please provide a response to evaluate." }

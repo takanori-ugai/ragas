@@ -80,7 +80,7 @@ class FaithfulnessMetric(
         require(response.isNotBlank()) { "response is missing. Please add response to the test sample." }
         require(contexts.isNotEmpty()) { "retrieved_contexts is missing. Please add retrieved_contexts to the test sample." }
 
-        val statements = generateStatements(userInput, response, llmInstance)
+        val statements = generateFaithfulnessStatements(userInput, response, llmInstance)
         if (statements.isEmpty()) {
             return Double.NaN
         }
@@ -96,23 +96,6 @@ class FaithfulnessMetric(
 
         val faithfulCount = normalizedVerdicts.count { verdict -> verdict == 1 }
         return faithfulCount.toDouble() / normalizedVerdicts.size.toDouble()
-    }
-
-    private suspend fun generateStatements(
-        question: String,
-        response: String,
-        llmInstance: BaseRagasLlm,
-    ): List<String> {
-        val prompt = statementGeneratorPrompt(question, response)
-        val raw =
-            llmInstance
-                .generateText(prompt = prompt)
-                .generations
-                .firstOrNull()
-                ?.text
-                .orEmpty()
-        val parsed = LlmJsonSupport.parseFirstJsonObject(raw) ?: return emptyList()
-        return LlmJsonSupport.readStringArray(parsed, "statements")
     }
 
     private suspend fun generateVerdicts(
@@ -167,4 +150,21 @@ class FaithfulnessMetric(
 
         return clamp01(supported.toDouble() / responseSentences.size.toDouble())
     }
+}
+
+internal suspend fun generateFaithfulnessStatements(
+    question: String,
+    response: String,
+    llmInstance: BaseRagasLlm,
+): List<String> {
+    val prompt = statementGeneratorPrompt(question, response)
+    val raw =
+        llmInstance
+            .generateText(prompt = prompt)
+            .generations
+            .firstOrNull()
+            ?.text
+            .orEmpty()
+    val parsed = LlmJsonSupport.parseFirstJsonObject(raw) ?: return emptyList()
+    return LlmJsonSupport.readStringArray(parsed, "statements")
 }

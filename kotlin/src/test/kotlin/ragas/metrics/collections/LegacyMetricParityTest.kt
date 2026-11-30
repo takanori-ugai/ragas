@@ -10,6 +10,25 @@ import kotlin.test.assertTrue
 
 class LegacyMetricParityTest {
     @Test
+    fun rougeMatchesPythonTokenizationAndStemming() =
+        runBlocking {
+            val rouge = RougeScoreMetric()
+            assertEquals(0.0, rouge.singleTurnAscore(SingleTurnSample(reference = "日本語", response = "日本語")))
+            assertEquals(1.0, rouge.singleTurnAscore(SingleTurnSample(reference = "relational conditional", response = "relate condition")))
+            assertEquals(2.0 / 3, rouge.singleTurnAscore(SingleTurnSample(reference = "ponies cried, hopping", response = "pony cry hop")))
+        }
+
+    @Test
+    fun dataCompyComparesSharedIndicesAndCaseInsensitiveColumnNames() =
+        runBlocking {
+            val sample = SingleTurnSample(reference = "a,b\nx,1", response = "A,B\nx,1\ny,2")
+            val columns = DataCompyScoreMetric(DataCompyScoreMetric.Mode.COLUMNS, DataCompyScoreMetric.Metric.RECALL)
+            val rows = DataCompyScoreMetric(DataCompyScoreMetric.Mode.ROWS, DataCompyScoreMetric.Metric.PRECISION)
+            assertEquals(1.0, columns.singleTurnAscore(sample))
+            assertEquals(0.5, rows.singleTurnAscore(sample))
+        }
+
+    @Test
     fun quotedSpansAreWeightedAcrossTheDataset() {
         val scores =
             quotedSpansAlignment(
