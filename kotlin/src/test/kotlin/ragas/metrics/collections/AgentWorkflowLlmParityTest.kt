@@ -46,7 +46,8 @@ class AgentWorkflowLlmParityTest {
                     listOf(
                         """{"reason":"ok","verdict":1}""",
                         """{"reason":"partial","score":3}""",
-                        """{"equivalence":false}""",
+                        """{"equivalence":true}""",
+                        """{"response_query_explaination":"first query","reference_query_explaination":"second query","equivalence":false}""",
                         """{"entities":["A","A","B"]}""",
                         """{"entities":["A"]}""",
                     ),

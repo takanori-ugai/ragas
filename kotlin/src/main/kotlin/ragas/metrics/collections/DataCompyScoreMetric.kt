@@ -100,7 +100,7 @@ class DataCompyScoreMetric(
             val rightRow = response.rows[idx]
             val matches =
                 columns.all { column ->
-                    leftRow[column].orEmpty() == rightRow[column].orEmpty()
+                    leftRow[column] == rightRow[column]
                 }
             if (matches) {
                 count += 1
@@ -145,6 +145,7 @@ class DataCompyScoreMetric(
         }
 
         val header = records.first().map { it.trim().lowercase() }
+        require(header.distinct().size == header.size) { "CSV column names must be unique after normalization" }
         if (header.isEmpty()) {
             return null
         }
@@ -158,7 +159,20 @@ class DataCompyScoreMetric(
                     val normalized = parsed + List((header.size - parsed.size).coerceAtLeast(0)) { "" }
                     header.zip(normalized.take(header.size)).toMap()
                 }
-        return CsvTable(header = header.toSet(), rows = rows)
+        val numericColumns =
+            header.filterTo(mutableSetOf()) { column ->
+                rows.all { row ->
+                    val value = row.getValue(column)
+                    value.isEmpty() || value.toBigDecimalOrNull() != null
+                }
+            }
+        val typedRows =
+            rows.map { row ->
+                row.mapValues { (column, value) ->
+                    if (column in numericColumns && value.isNotEmpty()) value.toBigDecimal().stripTrailingZeros() else value
+                }
+            }
+        return CsvTable(header = header.toSet(), rows = typedRows)
     }
 
     private fun parseCsvRecords(text: String): List<List<String>>? {
@@ -218,6 +232,6 @@ class DataCompyScoreMetric(
 
     private data class CsvTable(
         val header: Set<String>,
-        val rows: List<Map<String, String>>,
+        val rows: List<Map<String, Any>>,
     )
 }

@@ -96,9 +96,26 @@ class ImageTextTypedPrompt<InputT, OutputT>(
         input: InputT?,
         n: Int,
         config: StructuredOutputParserConfig,
-    ): List<OutputT> {
-        val baseContent = toContent(input)
-        return generateWithParseRetries(
+    ): List<OutputT> = generateFromContent(llm, toContent(input), n, config)
+
+    internal suspend fun generateImageAwareVerdict(
+        llm: BaseRagasLlm,
+        input: InputT,
+    ): OutputT {
+        val content = toContent(input)
+        if (content.any { it !is PromptContentPart.Text }) {
+            require(llm is MultiModalRagasLlm && llm.supportsImageInput) { "Scoring image evidence requires an image-capable LLM" }
+        }
+        return generateFromContent(llm, content, 1, StructuredOutputParserConfig()).single()
+    }
+
+    private suspend fun generateFromContent(
+        llm: BaseRagasLlm,
+        baseContent: List<PromptContentPart>,
+        n: Int,
+        config: StructuredOutputParserConfig,
+    ): List<OutputT> =
+        generateWithParseRetries(
             n = n,
             config = config,
             basePrompt = baseContent,
@@ -131,7 +148,6 @@ class ImageTextTypedPrompt<InputT, OutputT>(
                 )
             },
         )
-    }
 
     private fun buildRetryContent(
         originalContent: List<PromptContentPart>,

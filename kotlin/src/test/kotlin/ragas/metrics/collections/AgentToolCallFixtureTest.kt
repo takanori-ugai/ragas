@@ -29,6 +29,7 @@ class AgentToolCallFixtureTest {
                 userInput = listOf(AiMessage("calls", toolCalls = listOf(call(actual)))),
                 referenceToolCalls = listOf(call(expected)),
             )
+            assertEquals(1.0, ToolCallAccuracyMetric().multiTurnAscore(sample("5e-324", "\"5e-324\"")))
             assertEquals(1.0, ToolCallAccuracyMetric().multiTurnAscore(sample("42", "\"42\"")))
             assertEquals(1.0, ToolCallF1Metric().multiTurnAscore(sample("true", "1.0")))
             assertEquals(0.0, ToolCallF1Metric().multiTurnAscore(sample("42", "\"42\"")))

@@ -62,7 +62,7 @@ class MultiModalRelevanceMetric(
                     "retrieved_contexts: ",
                 ) +
                     requireNotNull(sample.retrievedContexts)
-            return if (judge.generate(model, items).relevance) 1.0 else 0.0
+            return if (judge.generateImageAwareVerdict(model, items).relevance) 1.0 else 0.0
         }
         val userInput = sample.userInput.orEmpty().trim()
         val response = sample.response.orEmpty().trim()

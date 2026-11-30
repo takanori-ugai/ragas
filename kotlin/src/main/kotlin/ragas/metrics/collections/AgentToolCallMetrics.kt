@@ -16,6 +16,8 @@ import ragas.model.MultiTurnSample
 import ragas.model.SingleTurnSample
 import ragas.model.ToolCall
 import java.math.BigDecimal
+import java.math.MathContext
+import java.math.RoundingMode
 import kotlin.math.round
 
 /**
@@ -26,13 +28,16 @@ import kotlin.math.round
 class ToolCallAccuracyMetric(
     private val strictOrder: Boolean = true,
     name: String = "tool_call_accuracy",
-    private val argComparisonMetric: SingleTurnMetric = ExactMatch(),
+    private val argComparisonMetric: SingleTurnMetric,
 ) : BaseMetric(
         name = name,
         requiredColumns = mapOf(MetricType.MULTI_TURN to setOf("user_input", "reference_tool_calls")),
         outputType = MetricOutputType.CONTINUOUS,
     ),
     MultiTurnMetric {
+    @JvmOverloads
+    constructor(strictOrder: Boolean = true, name: String = "tool_call_accuracy") : this(strictOrder, name, ExactMatch())
+
     /**
      * Executes multiTurnAscore.
      * @param sample Evaluation sample to score.
@@ -189,7 +194,7 @@ private fun pythonNumber(raw: String): String {
     val number = raw.toDouble()
     if (number == 0.0) return if (number.toRawBits() < 0) "-0.0" else "0.0"
     if (!number.isFinite()) return if (number < 0) "-inf" else "inf"
-    val decimal = BigDecimal.valueOf(number).stripTrailingZeros()
+    val decimal = shortestRoundTripDecimal(number)
     val exponent = decimal.precision() - decimal.scale() - 1
     return if (exponent in -4..15) {
         decimal.toPlainString() + if (decimal.scale() <= 0) ".0" else ""
@@ -202,6 +207,25 @@ private fun pythonNumber(raw: String): String {
                 .toString()
                 .padStart(2, '0')
     }
+}
+
+// Python chooses the nearest decimal with the fewest significant digits that round-trips.
+// At a power of two the rounding interval is asymmetric, so check both adjacent decimals.
+private fun shortestRoundTripDecimal(number: Double): BigDecimal {
+    val exact = BigDecimal(number)
+    var best = BigDecimal.valueOf(number).stripTrailingZeros()
+    for (precision in best.precision() downTo 1) {
+        val nearest = exact.round(MathContext(precision, RoundingMode.HALF_EVEN))
+        if (nearest.toDouble() == number) {
+            best = nearest
+            continue
+        }
+        val otherMode = if (nearest < exact) RoundingMode.CEILING else RoundingMode.FLOOR
+        val other = exact.round(MathContext(precision, otherMode))
+        if (other.toDouble() != number) break
+        best = other
+    }
+    return best.stripTrailingZeros()
 }
 
 /**

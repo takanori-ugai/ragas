@@ -1,16 +1,19 @@
 package ragas.metrics.collections
 
 import kotlinx.coroutines.runBlocking
+import ragas.evaluation.aevaluate
 import ragas.llms.BaseRagasLlm
 import ragas.llms.LlmGeneration
 import ragas.llms.LlmResult
 import ragas.llms.MultiModalRagasLlm
 import ragas.metrics.defaults.FaithfulnessWithHhemMetric
 import ragas.metrics.defaults.HhemClassifier
+import ragas.model.EvaluationDataset
 import ragas.model.HumanMessage
 import ragas.model.MultiTurnSample
 import ragas.model.SingleTurnSample
 import ragas.prompt.PromptContentPart
+import ragas.runtime.RunConfig
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -63,6 +66,21 @@ class ModelBackedMetricParityTest {
                 "data:image/png;base64," +
                     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8/5+hHgAHggJ/PchI7wAAAABJRU5ErkJggg=="
             val sample = SingleTurnSample(userInput = "question", response = "answer", retrievedContexts = listOf(image))
+            val textModel = ScriptedAgentWorkflowLlm(emptyList())
+            assertFailsWith<IllegalArgumentException> {
+                MultiModalFaithfulnessMetric().also { it.llm = textModel }.singleTurnAscore(sample)
+            }
+            assertFailsWith<IllegalArgumentException> {
+                aevaluate(
+                    EvaluationDataset(listOf(sample)),
+                    metrics = listOf(MultiModalRelevanceMetric()),
+                    llm = textModel,
+                    tokenUsageParser = { _, _ -> null },
+                    runConfig = RunConfig(maxRetries = 1),
+                    raiseExceptions = true,
+                )
+            }
+            assertTrue(textModel.prompts.isEmpty())
             val model =
                 object : BaseRagasLlm by ScriptedAgentWorkflowLlm(emptyList()), MultiModalRagasLlm {
                     override suspend fun generateContent(
