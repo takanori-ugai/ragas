@@ -55,7 +55,7 @@ dependencies {
     implementation("dev.langchain4j:langchain4j-ollama:1.24.1")
     implementation("dev.langchain4j:langchain4j-google-genai:1.25.0-beta35")
     implementation("dev.langchain4j:langchain4j-google-ai-gemini:1.25.0")
-    implementation("dev.langchain4j:langchain4j-community-neo4j:1.23.0-beta33")
+    implementation("dev.langchain4j:langchain4j-community-neo4j:1.25.0-beta35")
     implementation("com.langchain.smith:langsmith-java:0.1.0-beta.31")
 
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit:2.5.0")
